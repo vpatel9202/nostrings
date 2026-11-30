@@ -1,6 +1,6 @@
 // stdio MCP server exposing one persistent session as `js` and `js_reset`.
 import { VERSION } from "./config.mjs";
-import { loadConfig } from "./config.mjs";
+import { loadConfig, parseTimeoutMs } from "./config.mjs";
 import { Session } from "./session.mjs";
 
 const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -28,7 +28,7 @@ const TOOLS = [
       properties: {
         code: { type: "string", description: "JavaScript to run. Top-level await is supported." },
         title: { type: "string", description: "A few words naming this step, for the action log." },
-        timeout_ms: { type: "integer", description: "Time limit in milliseconds (default 120000)." },
+        timeout_ms: { type: "integer", description: "Time limit in milliseconds, a whole number from 1 to 2147483647; anything else is refused (default 120000)." },
       },
       required: ["code"],
     },
@@ -57,8 +57,15 @@ export function serveMcp({ input = process.stdin, output = process.stdout } = {}
     if (typeof args?.code !== "string" || !args.code.trim()) {
       return { content: [{ type: "text", text: "js needs non-empty code" }], isError: true };
     }
+    let timeoutMs = loadConfig().timeoutMs;
+    if (args.timeout_ms !== undefined && args.timeout_ms !== null) {
+      try {
+        timeoutMs = parseTimeoutMs(args.timeout_ms);
+      } catch (error) {
+        return { content: [{ type: "text", text: `timeout_ms: ${error.message}` }], isError: true };
+      }
+    }
     session ??= new Session({ client: clientName, imageMode: "inline" });
-    const timeoutMs = Number.isInteger(args.timeout_ms) && args.timeout_ms > 0 ? args.timeout_ms : loadConfig().timeoutMs;
     const result = await session.run(args.code, { title: args.title, timeoutMs });
     const content = result.content?.length ? result.content : [{ type: "text", text: result.ok ? "(no output)" : "Script failed" }];
     return { content, isError: !result.ok };

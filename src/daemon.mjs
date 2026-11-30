@@ -6,7 +6,7 @@ import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadConfig, paths } from "./config.mjs";
+import { loadConfig, parseTimeoutMs, paths } from "./config.mjs";
 import { Session } from "./session.mjs";
 
 export function runDaemon() {
@@ -28,6 +28,13 @@ export function runDaemon() {
     const name = request.session || "default";
     switch (request.op) {
       case "run":
+        if (request.timeoutMs !== undefined) {
+          try {
+            parseTimeoutMs(request.timeoutMs);
+          } catch (error) {
+            return { ok: false, content: [{ type: "text", text: error.message }] };
+          }
+        }
         return sessionFor(name, request.client).run(request.code, {
           title: request.title,
           timeoutMs: request.timeoutMs || config.timeoutMs,

@@ -15,7 +15,7 @@ A failing command exits with status 1.
 | `nostrings init [--yes] [--android-only]` | Everything in one go. On a Mac: offers the signing certificate, then runs `setup`. Lists Android devices. Finds installed agents (Claude Code, Codex CLI, Grok CLI, Cursor, Gemini CLI, OpenCode), shows the exact change for each (MCP server entry, plus the skill for Claude Code and Grok), and asks before making it. Already-connected agents are skipped, edited files get a `.before-nostrings` backup once, and a config that is not plain JSON is left alone with instructions. Offers the Calculator test, and the Android test when one device is connected. `--yes` accepts everything; without a terminal and without `--yes` it only prints the plan. |
 | `nostrings setup [--rebuild] [--restart] [--input-monitoring]` | Builds Nostrings Helper if it is missing or its source changed, then asks for Accessibility, waits until it is on, then asks for Screen Recording. macOS shows one privacy prompt at a time, so each waits for the last. `--input-monitoring` also asks for Input Monitoring (Escape stops a script); without it setup only mentions it. Exits 1 if the first two are not granted. macOS only. |
 | `nostrings signing [--create] [--trust]` | Reports whether the local signing certificate exists. With `--create`, makes it in the login keychain. Run `setup --rebuild` afterwards to re-sign. With `--trust`, asks for the login keychain password once (or reads `NOSTRINGS_KEYCHAIN_PASSWORD`) so codesign stops asking on every rebuild; nostrings does not keep the password. macOS only. |
-| `nostrings doctor` | Checks Node (20.10+), the config, the helper build, that the helper answers, background input, Accessibility, Screen Recording, and Input Monitoring. Exits 1 on any `FAIL`. |
+| `nostrings doctor [--json]` | Checks Node (20.10+), the config, the helper build, that the helper answers, background input, Accessibility, Screen Recording, and Input Monitoring. Exits 1 on any `FAIL`. With `--json`, stdout is one document, `{"ok": boolean, "checks": [{"level", "label", "fix"?}]}` (levels `ok`, `fail`, `warn`, `info`), on every OS; the exit code is the same. |
 | `nostrings mcp` | Runs the stdio MCP server (tools `js`, `js_reset`). |
 | `nostrings run [code] [-f file] [-s name] [-t title] [--timeout ms]` | Runs a script in a persistent CLI session and prints the result. |
 | `nostrings scripts [--examples]` | Lists saved scripts in `~/.nostrings/scripts` with their descriptions. `--examples` first copies the scripts in `examples/` there, leaving any of yours with the same name alone. |
@@ -40,9 +40,10 @@ A failing command exits with status 1.
 | `-f`, `--file path` | `run` | Read the script from a file. |
 | `-s`, `--session name` | `run`, `reset` | Session name. Default `default`. Each name has its own bindings. `stop` ignores it. |
 | `-t`, `--title text` | `run` | A few words naming the step, written to the action log as `step`. |
-| `--timeout ms` | `run` | Time limit for the script. Default is `timeoutMs` from the config (120000). |
+| `--timeout ms` | `run` | Time limit for the script, a whole number of ms from 1 to 2147483647; anything else exits 1. Default is `timeoutMs` from the config (120000). |
 | `--rebuild` | `setup` | Rebuild the helper even if its source is unchanged. Quits a running helper first. |
-| `--restart` | `setup` | Quit the running helper so it relaunches with new grants (needed after enabling Input Monitoring). |
+| `--restart` | `setup` | Quit and reopen the helper so a new grant shows (needed after enabling Input Monitoring). |
+| `--json` | `doctor` | Print the checks as one JSON document instead of text. |
 | `--create` | `signing` | Create the certificate `nostrings local signing` if it does not exist. |
 | `--full` | `smoke` | Also run the background click, drag, and scroll checks in TextEdit. |
 | `-n N` | `log` | Number of lines. |
@@ -122,7 +123,7 @@ on the first `js` call and lives until `js_reset` or the connection closes.
 
 | Tool | Parameters | Notes |
 |---|---|---|
-| `js` | `code` (string, required), `title` (string), `timeout_ms` (integer) | Runs `code` in the persistent session. `title` names the step in the action log. `timeout_ms` defaults to `timeoutMs`; a value that is not a positive integer is ignored. Result content is text, plus inline images for screenshots; `isError` is true if the script threw or was stopped. |
+| `js` | `code` (string, required), `title` (string), `timeout_ms` (integer) | Runs `code` in the persistent session. `title` names the step in the action log. `timeout_ms` defaults to `timeoutMs`; a value that is not a whole number from 1 to 2147483647 is refused with an error. Result content is text, plus inline images for screenshots; `isError` is true if the script threw or was stopped. |
 | `js_reset` | none | Restarts the session and drops every binding. |
 
 On timeout the script is asked to stop at its next action and the result says

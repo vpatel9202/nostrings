@@ -73,6 +73,15 @@ function merge(base, extra) {
   return out;
 }
 
+// setTimeout fires after 1 ms above this, so it is the limit everywhere.
+export const MAX_TIMEOUT_MS = 2147483647;
+
+export function parseTimeoutMs(value) {
+  const n = typeof value === "string" && /^\d+$/.test(value) ? Number(value) : value;
+  if (Number.isInteger(n) && n >= 1 && n <= MAX_TIMEOUT_MS) return n;
+  throw new Error(`time limit must be a whole number of ms, 1 to ${MAX_TIMEOUT_MS} (got ${JSON.stringify(value)})`);
+}
+
 export function readUserConfig() {
   try {
     return JSON.parse(fs.readFileSync(paths.config, "utf8"));
