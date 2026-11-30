@@ -16,6 +16,9 @@
   the pop-up and shrank everything to fit, so OCR frames, screenshots and pixel
   clicks were off until it closed (ns-vnf, #47). A pop-up's part past the
   window's edge is now cut off.
+- Reads show `(unsaved changes)` on a macOS document window that has them
+  (the dot in its close button), so one read after a save shows whether it
+  worked (ns-g3m).
 - The `js` tool, docs and skill say select all is `super+a` on macOS (where
   `ctrl+a` goes to line start) and `ctrl+a` on Android. The tool's example
   listed `ctrl+a`, and agents used it in Finder's rename field (#9).

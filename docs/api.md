@@ -79,6 +79,8 @@ await calc.getAXState();
   again for current indices.
 - Line format: `<index> <role> "<label>" value="..." id=... help="..."
   (focused, selected, disabled, settable) actions: ...`. Indentation is depth.
+  A document window with unsaved changes says `(unsaved changes)` on its line
+  (macOS), and a save shows up in the next diff when it goes away.
   Quoted text is a JSON string: a line break in a value shows as `\n`, and
   runs of spaces and tabs become one space. Indices are stable for the life of the session, so a diff means what it says.
 - `app.getScreenshot({window, format, quality, emit})` returns

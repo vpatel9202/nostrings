@@ -184,6 +184,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NS
         file.addItem(item("SwiftUI Window", #selector(showSwiftUI)))
         file.addItem(item("Secondary Window", #selector(secondaryWindow)))
         file.addItem(item("Edge Panel", #selector(edgePanel)))
+        file.addItem(item("Mark Edited", #selector(markEdited)))
         file.addItem(item("Open…", #selector(openPanel), "o"))
         file.addItem(item("Save…", #selector(savePanel), "s"))
         file.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
@@ -253,6 +254,12 @@ final class Controller: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NS
     // edge for 4 s, like a tooltip or popover (smoke: capture keeps window coordinates).
     // Two child panels: one hanging 200 pt past the window's right edge, one
     // entirely outside it. Either one widens a plain window capture.
+    // Flips the main window's unsaved-changes dot (no file is written).
+    @objc func markEdited() {
+        window.isDocumentEdited.toggle()
+        report("window.edited", ["edited": window.isDocumentEdited])
+    }
+
     @objc func edgePanel() {
         let f = window.frame
         let panels = [NSRect(x: f.maxX - 40, y: f.maxY - 120, width: 240, height: 28), NSRect(x: f.maxX + 20, y: f.minY + 40, width: 200, height: 28)].map { rect in

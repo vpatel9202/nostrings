@@ -505,6 +505,10 @@ func axTree(_ params: [String: Any]) throws -> [String: Any] {
         else if let f = focusedElement, CFEqual(f, element) { node["focused"] = true }
         if let selected = v(12) as? Bool, selected { node["selected"] = true }
         if let s = v(13) as? String, !s.isEmpty { node["id"] = s }
+        // The dot in a document window's close button: unsaved changes. AppKit
+        // reports AXEdited on the close button, not on the window.
+        if node["role"] as? String == "AXWindow", let close: AXUIElement = axAttr(element, kAXCloseButtonAttribute),
+           let edited: Bool = axAttr(close, kAXEditedAttribute), edited { node["edited"] = true }
         // A field labeled by a separate text element (AppKit forms) takes its label.
         if node["title"] == nil && node["desc"] == nil, let labelElement: AXUIElement = axAttr(element, kAXTitleUIElementAttribute) {
             let text = (axAttr(labelElement, kAXValueAttribute) as String?) ?? (axAttr(labelElement, kAXTitleAttribute) as String?)
