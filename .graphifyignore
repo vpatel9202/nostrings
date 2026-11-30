@@ -1,0 +1,6 @@
+# Vendored third-party skills, not project code
+.agents/skills/
+# Binary/chart assets add no graph value
+*.svg
+*.png
+*.gif
