@@ -86,8 +86,20 @@ $0.0112, against $0.0068 to $0.0069 for the two API runs of 2026-11-03. Most of
 the gap is the one-time cache write of the extra prefix (about $0.004 per run).
 Later requests read it back for about $0.0003 each. Expect about $0.004 per run
 plus $0.0003 per round trip above the API transport. That is large on two-step
-tasks, and around 10% on tasks that cost $0.04 to $0.06. Round trips, images,
-tool time and pass/fail do not depend on the transport.
+tasks, and around 10% on tasks that cost $0.04 to $0.06. In the pilot, round
+trips matched the API runs; what the extra prompt text says is not known, so it
+could change behaviour on other tasks. The subscription's cache lives an hour,
+so a run soon after another one with the same setup reads the shared prefix
+instead of writing it: a second calculator pilot right after the first was
+estimated at $0.0058.
+
+Tool results: Claude Code saves a text result over 50,000 characters to a file
+and shows the model a 2 KB preview, so the runner raises that per tool
+(`anthropic/maxResultSizeChars`) above the bench's own 100,000-character cap; a
+100,000-character result then reaches the model whole. Images are not cut:
+Claude Code re-encodes them as JPEG, and the prompt grows by the same tokens as
+the image's size predicts (about 2,010 for 1568x980). Effort is passed through:
+the same prompt used 158 output tokens at `low` and 484 at `max`.
 
 Rows and file names carry `transport` (files get `-subscription` before the
 label). `--resume` refuses to mix transports, and `node report.mjs` reports API

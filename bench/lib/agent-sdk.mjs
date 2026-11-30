@@ -7,6 +7,7 @@ import { isDeepStrictEqual } from "node:util";
 import { createSdkMcpServer, query, tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { PRICES, costOf, promptTokens, resultStats, systemFor, turnCost } from "./agent.mjs";
+import { LIMITS } from "./setups.mjs";
 
 const PREFIX = "mcp__bench__";
 
@@ -115,7 +116,14 @@ export async function runAgentSubscription({ model, effort, setup, prompt, follo
     chain = run.catch(() => {});
     return run;
   };
-  const server = createSdkMcpServer({ name: "bench", alwaysLoad: true, tools: setup.tools.map((t, i) => tool(t.name, t.description ?? "", shapes[i], handle(t.name))) });
+  // Claude Code saves a text result over 50,000 characters to a file and shows
+  // the model a 2 KB preview; LIMITS in setups.mjs already caps text, so lift that.
+  const tools = setup.tools.map((t, i) => {
+    const def = tool(t.name, t.description ?? "", shapes[i], handle(t.name));
+    def._meta = { ...def._meta, "anthropic/maxResultSizeChars": 2 * LIMITS.textChars };
+    return def;
+  });
+  const server = createSdkMcpServer({ name: "bench", alwaysLoad: true, tools });
 
   const env = { ...process.env };
   for (const k of ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_ADMIN_KEY"]) delete env[k];
