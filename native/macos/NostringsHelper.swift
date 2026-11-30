@@ -2248,14 +2248,21 @@ func screenshot(_ params: [String: Any]) throws -> [String: Any] {
             // A window capture also takes the window's child windows (tooltips,
             // popovers) and scales their combined bounds into the image, so one
             // sticking out past the window shrinks and shifts everything; clients map
-            // image pixels onto the window's frame. When the app has windows in
-            // front of this one that overlap it, capture the display with just those
-            // windows instead, cropped to the window.
+            // image pixels onto the window's frame. When the app has pop-up windows
+            // (not its other document windows or dialogs) in front of this one that
+            // overlap it, capture the display with just those windows instead,
+            // cropped to the window.
             let filter: SCContentFilter
             let pid = window.owningApplication?.processID
+            let siblings = Set(pid.map { p in axWindows(Int(p)).filter { w in
+                let subrole: String? = axAttr(w, kAXSubroleAttribute)
+                return subrole == (kAXStandardWindowSubrole as String) || subrole == (kAXDialogSubrole as String)
+            }.compactMap { cgWindowID(pid: Int(p), window: $0) } } ?? [])
             let above = Set(((CGWindowListCopyWindowInfo([.optionOnScreenAboveWindow], CGWindowID(windowId)) as? [[String: Any]]) ?? [])
                 .filter { ($0[kCGWindowOwnerPID as String] as? Int32) == pid }
-                .compactMap { ($0[kCGWindowNumber as String] as? NSNumber)?.uint32Value })
+                .compactMap { ($0[kCGWindowNumber as String] as? NSNumber)?.intValue }
+                .filter { !siblings.contains($0) }
+                .map { UInt32($0) })
             let front = content.windows.filter { above.contains($0.windowID) && $0.isOnScreen && $0.frame.intersects(window.frame) }
             if window.isOnScreen, !front.isEmpty,
                let display = content.displays.max(by: { $0.frame.intersection(window.frame).width * $0.frame.intersection(window.frame).height < $1.frame.intersection(window.frame).width * $1.frame.intersection(window.frame).height }),

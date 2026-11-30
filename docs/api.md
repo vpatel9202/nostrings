@@ -83,7 +83,10 @@ await calc.getAXState();
   runs of spaces and tabs become one space. Indices are stable for the life of the session, so a diff means what it says.
 - `app.getScreenshot({window, format, quality, emit})` returns
   `{width, height, mimeType, data}` and adds the image to the result. Over the
-  CLI the image is saved to a file and the path is printed.
+  CLI the image is saved to a file and the path is printed. On macOS the image
+  is the window's frame: the app's tooltips, popovers and menus over it show,
+  but a part that hangs past the window's edge is cut off, and the app's other
+  windows in front of it are left out.
 - `app.getAXStateAndScreenshot(options)` does both.
 - `app.find(query, {all, window})` looks elements up without printing
   anything. `query` is `{role, label, id, value, text}`, each a string
@@ -181,8 +184,8 @@ windows).
 - `app.doubleClick(target)`, `app.rightClick(target)`.
 - `app.pressKey(keys, {repeat})`. xdotool syntax: `Return`, `Tab`, `Escape`,
   `BackSpace`, `Delete`, `Up`, `Page_Down`, `F5`, `super+a`, `shift+Tab`,
-  `super+c` (super is Cmd on macOS, so select all is `super+a`; `ctrl+a` moves
-  to the start of the line there). Space-separated keys press in sequence:
+  `super+c` (super is Cmd on macOS). Select all is `super+a` on macOS, where
+  `ctrl+a` moves to the start of the line, and `ctrl+a` on Android. Space-separated keys press in sequence:
   `"super+a BackSpace"`. Keys go to the app's key window.
 - `app.typeText(text, {exact})`. Types literal text; `\n` presses Return and
   `\t` presses Tab. On macOS typed text goes through the app's text system,

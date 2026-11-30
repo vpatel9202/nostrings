@@ -799,6 +799,25 @@ export async function runMacSmoke({ keep = false, foreground = true } = {}) {
     step("read notes the window that opened", /\(windows: .*opened/.test(notice.text), notice.text.split("\n").slice(-2).join(" "));
     await check("close a window", `await fx.window((await fx.windows()).find((w) => /Fixture Window/.test(w.title)).index).close()`, "window.closed", (e) => /Fixture Window/.test(e.title));
     {
+      // A child panel sticking out past the window's right edge must not shrink or shift the window's capture.
+      const from = since();
+      const opened = await run(`await fx.menu("File > Edge Panel")`);
+      await new Promise((res) => setTimeout(res, 600));
+      const up = events(from, "edgepanel.open").length > 0;
+      // OCR reads "Hover me Right-click here" as one line, so compare right edges and vertical centers.
+      const got = await run(`const t = (await fx.ocr({emit: false})).find((o) => /Right-click here/.test(o.text)); const f = (await fx.find({id: "contextTarget"})).frame; t ? JSON.stringify({dx: t.frame[0] + t.frame[2] - (f[0] + f[2]), dy: t.frame[1] + t.frame[3] / 2 - (f[1] + f[3] / 2)}) : "no OCR match"`);
+      const off = /^\s*\{/.test(got.text) ? JSON.parse(got.text) : null;
+      step("a capture with a pop-up past the window's edge keeps window coordinates", !opened.isError && up && !got.isError && off != null && Math.hypot(off.dx, off.dy) <= 6, `panel up: ${up}; OCR vs tree offset ${got.text.trim()}`);
+      await new Promise((res) => setTimeout(res, 3500));
+    }
+    {
+      // A second window over the first must not show up in the first one's capture.
+      await run(`await fx.menu("File > New Window"); await sleep(500)`);
+      const got = await run(`const w = (await fx.windows()).find((x) => x.title === "Nostrings Fixture"); (await fx.ocr({window: w.index, emit: false})).map((o) => o.text).join("|")`);
+      step("a capture of a rear window leaves out the app's window in front", !got.isError && /Right-click here/.test(got.text) && !/Second window/.test(got.text), got.text.slice(0, 300));
+      await run(`for (let i = 0; i < 4; i++) { const w = (await fx.windows()).find((x) => /Fixture Window/.test(x.title)); if (!w) break; await fx.window(w.index).close(); }`);
+    }
+    {
       // A new window and a secondary window opened in the background; a
       // second after the secondary one the fixture activates itself (as a
       // report said Firefox did). The focus guard must give focus
