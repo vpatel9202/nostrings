@@ -120,6 +120,10 @@ final class DropTarget: NSView {
     }
 }
 
+final class EdgePanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+}
+
 // MARK: - Hover label
 
 final class HoverLabel: NSTextField {
@@ -179,6 +183,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NS
         file.addItem(item("New Window", #selector(newWindow), "n"))
         file.addItem(item("SwiftUI Window", #selector(showSwiftUI)))
         file.addItem(item("Secondary Window", #selector(secondaryWindow)))
+        file.addItem(item("Edge Panel", #selector(edgePanel)))
         file.addItem(item("Open…", #selector(openPanel), "o"))
         file.addItem(item("Save…", #selector(savePanel), "s"))
         file.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
@@ -242,6 +247,28 @@ final class Controller: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NS
         extraWindows.append(w)
         w.orderFront(nil)
         report("window.new", ["title": w.title])
+    }
+
+    // A borderless child panel that sticks 200 pt out past the window's right
+    // edge for 4 s, like a tooltip or popover (smoke: capture keeps window coordinates).
+    // Two child panels: one hanging 200 pt past the window's right edge, one
+    // entirely outside it. Either one widens a plain window capture.
+    @objc func edgePanel() {
+        let f = window.frame
+        let panels = [NSRect(x: f.maxX - 40, y: f.maxY - 120, width: 240, height: 28), NSRect(x: f.maxX + 20, y: f.minY + 40, width: 200, height: 28)].map { rect in
+            let panel = EdgePanel(contentRect: rect, styleMask: [.borderless], backing: .buffered, defer: false)
+            let text = label("Edge panel")
+            text.frame = NSRect(x: 8, y: 4, width: rect.width - 20, height: 20)
+            panel.contentView?.addSubview(text)
+            panel.backgroundColor = NSColor(calibratedRed: 1, green: 1, blue: 0.85, alpha: 1)
+            window.addChildWindow(panel, ordered: .above)
+            return panel
+        }
+        report("edgepanel.open", ["overhang": 200, "outside": 1])
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+            for panel in panels { panel.close() }
+            report("edgepanel.closed")
+        }
     }
 
     // A secondary (utility) window, then, a second later, the app activates

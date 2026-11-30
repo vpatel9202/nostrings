@@ -11,6 +11,14 @@
 - macOS scrolls of more than 10 lines go out 10 lines per wheel event: 500
   lines take about 1.2 s instead of about 15 s, over the same distance (2
   points per line on the Nostrings Fixture). Up to 10 lines is unchanged (#43).
+- macOS window captures stay window-sized while the app shows a tooltip,
+  popover or menu that sticks out past the window. Before, the capture took in
+  the pop-up and shrank everything to fit, so OCR frames, screenshots and pixel
+  clicks were off until it closed (ns-vnf, #47). A pop-up's part past the
+  window's edge is now cut off.
+- The `js` tool, docs and skill say select all is `super+a` on macOS (where
+  `ctrl+a` goes to line start) and `ctrl+a` on Android. The tool's example
+  listed `ctrl+a`, and agents used it in Finder's rename field (#9).
 
 ## 0.7.0 (2026-11-24)
 

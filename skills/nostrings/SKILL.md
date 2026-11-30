@@ -90,8 +90,9 @@ so the phone's own screen is untouched. If `activate()` fails with
 `open_on_phone`, the user has the app open; ask them, or pass
 `{foreground: true}` to `getApp`. `help("Android")` lists the rest.
 
-Keys use xdotool syntax: `Return`, `Tab`, `Escape`, `ctrl+a`, `shift+Tab`,
-`super+c` (Cmd on macOS). `typeText` treats `\n` as Return. On macOS the
+Keys use xdotool syntax: `Return`, `Tab`, `Escape`, `super+a`, `shift+Tab`,
+`super+c` (Cmd on macOS). Select all is `super+a` on macOS, where `ctrl+a` goes
+to line start, and `ctrl+a` on Android. `typeText` treats `\n` as Return. On macOS the
 app's autocorrect applies to typed text; when the exact text matters (names,
 code, IDs), click the field, then `typeText(text, {exact: true})`. Input stays in
 the background: the app is not brought forward and the user's cursor does

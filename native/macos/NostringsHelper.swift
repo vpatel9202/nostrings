@@ -2240,12 +2240,45 @@ func screenshot(_ params: [String: Any]) throws -> [String: Any] {
             guard let window = content.windows.first(where: { Int($0.windowID) == windowId }) else {
                 throw HelperError("Window \(windowId) is not capturable (closed, or on another Space?)", code: "no_window")
             }
-            let filter = SCContentFilter(desktopIndependentWindow: window)
             let config = SCStreamConfiguration()
             config.width = width
             config.height = height
             config.showsCursor = false
             config.scalesToFit = true
+            // A window capture also takes the window's child windows (tooltips,
+            // popovers) and scales their combined bounds into the image, so one
+            // sticking out past the window shrinks and shifts everything; clients map
+            // image pixels onto the window's frame. When the app has pop-up windows
+            // in front of this one (not its other document windows, dialogs or
+            // palettes), capture the display with the window and the pop-ups that
+            // overlap it instead, cropped to the window.
+            let filter: SCContentFilter
+            let pid = window.owningApplication?.processID
+            let siblings = Set(pid.map { p in axWindows(Int(p)).filter { w in
+                let subrole: String? = axAttr(w, kAXSubroleAttribute)
+                return [kAXStandardWindowSubrole, kAXDialogSubrole, kAXSystemDialogSubrole, kAXFloatingWindowSubrole, kAXSystemFloatingWindowSubrole].contains { subrole == ($0 as String) }
+            }.compactMap { w -> Int? in
+                // cgWindowID only knows layer-0 windows; palettes float above that.
+                var id: UInt32 = 0
+                if let get = axGetWindow, get(w, &id) == .success, id != 0 { return Int(id) }
+                return cgWindowID(pid: Int(p), window: w)
+            } } ?? [])
+            let above = Set(((CGWindowListCopyWindowInfo([.optionOnScreenAboveWindow], CGWindowID(windowId)) as? [[String: Any]]) ?? [])
+                .filter { ($0[kCGWindowOwnerPID as String] as? Int32) == pid }
+                .compactMap { ($0[kCGWindowNumber as String] as? NSNumber)?.intValue }
+                .filter { !siblings.contains($0) }
+                .map { UInt32($0) })
+            // A pop-up entirely outside the window still widens a window capture.
+            let popups = content.windows.filter { above.contains($0.windowID) && $0.isOnScreen }
+            let front = popups.filter { $0.frame.intersects(window.frame) }
+            if window.isOnScreen, !popups.isEmpty,
+               let display = content.displays.max(by: { $0.frame.intersection(window.frame).width * $0.frame.intersection(window.frame).height < $1.frame.intersection(window.frame).width * $1.frame.intersection(window.frame).height }),
+               display.frame.contains(window.frame) {
+                filter = SCContentFilter(display: display, including: [window] + front)
+                config.sourceRect = window.frame.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY)
+            } else {
+                filter = SCContentFilter(desktopIndependentWindow: window)
+            }
             if #available(macOS 14.0, *) { config.ignoreShadowsSingleWindow = true }
             captured = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
         } catch {

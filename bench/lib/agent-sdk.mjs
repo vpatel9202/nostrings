@@ -13,14 +13,17 @@ const PREFIX = "mcp__bench__";
 
 // zod rewrites a schema on the way back out; drop what it adds so a real loss
 // (a keyword zod ignores) shows up as a difference. zod also bounds every
-// integer to the safe-integer range; that is kept out of the comparison.
+// integer to the safe-integer range, reorders `required`, and writes a
+// one-value enum as const; none of that changes what the schema allows.
 function plain(s) {
   if (Array.isArray(s)) return s.map(plain);
   if (!s || typeof s !== "object") return s;
   const out = {};
   for (const [k, v] of Object.entries(s)) {
     if (k === "$schema" || ((k === "minimum" || k === "maximum") && Math.abs(v) === Number.MAX_SAFE_INTEGER) || (k === "additionalProperties" && v && typeof v === "object" && !Object.keys(v).length)) continue;
-    out[k] = plain(v);
+    if (k === "enum" && Array.isArray(v) && v.length === 1) out.const = v[0];
+    else if (k === "required" && Array.isArray(v)) out.required = [...v].sort();
+    else out[k] = plain(v);
   }
   return out;
 }

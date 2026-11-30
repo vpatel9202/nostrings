@@ -128,6 +128,8 @@ test("tool schemas must survive the zod round trip", { skip }, () => {
   };
   assert.deepEqual(Object.keys(sub.schemaShape("js", mcp)), ["code", "timeout_ms", "mode", "opts"]);
   assert.ok(sub.schemaShape("js_reset", { type: "object", additionalProperties: false, properties: {} }));
+  // zod reorders `required` and writes a one-value enum as const (ocu's drag, Peekaboo's verify_state).
+  assert.ok(sub.schemaShape("drag", { type: "object", properties: { app: { type: "string" }, from_x: { type: "number" }, kind: { type: "string", enum: ["window_exists"] } }, required: ["app", "from_x", "kind"] }));
   // minProperties makes zod return something other than a plain object schema; either way it must throw.
   assert.throws(() => sub.schemaShape("lossy", { type: "object", properties: { a: { type: "string" } }, minProperties: 1 }), /input_schema/);
 });
