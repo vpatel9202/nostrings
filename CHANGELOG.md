@@ -6,6 +6,11 @@
   other timeout (default 30000, at most 300000; it was seconds). A value that
   is not a positive number or is over the cap is refused with `bad_request`
   instead of being clamped (#46).
+- Reads keep line breaks in values, titles and labels, shown as `\n` inside
+  the quoted string, so multi-line text no longer reads as one line (#37).
+- macOS scrolls of more than 10 lines go out 10 lines per wheel event: 500
+  lines take about 1.2 s instead of about 15 s, over the same distance (2
+  points per line on the Nostrings Fixture). Up to 10 lines is unchanged (#43).
 
 ## 0.7.0 (2026-11-24)
 

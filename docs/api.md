@@ -79,7 +79,8 @@ await calc.getAXState();
   again for current indices.
 - Line format: `<index> <role> "<label>" value="..." id=... help="..."
   (focused, selected, disabled, settable) actions: ...`. Indentation is depth.
-  Indices are stable for the life of the session, so a diff means what it says.
+  Quoted text is a JSON string: a line break in a value shows as `\n`, and
+  runs of spaces and tabs become one space. Indices are stable for the life of the session, so a diff means what it says.
 - `app.getScreenshot({window, format, quality, emit})` returns
   `{width, height, mimeType, data}` and adds the image to the result. Over the
   CLI the image is saved to a file and the path is printed.
@@ -192,7 +193,8 @@ windows).
   field first. `setValue` also sets text exactly, replacing the whole value.
 - `app.scroll(target, dy = 3, {dx, foreground, window})` or
   `app.scroll(target, {dy, dx, foreground, window})`. Positive `dy` scrolls
-  down, in lines. In the object form the keys other than `dy` and `dx` are
+  down, in lines (not pixels), at most 500 per axis per call; larger amounts
+  are clamped. In the object form the keys other than `dy` and `dx` are
   options, as in the third argument.
 - `app.drag(from, to)` or `app.drag([[x, y], [x, y], ...])`.
 - `app.setValue(index, value)` sets a field's value directly. Finder file
