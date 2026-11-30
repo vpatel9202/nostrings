@@ -11,7 +11,7 @@ import { benchDir } from "./lib/env.mjs";
 import { median, p90, wilson } from "./lib/stats.mjs";
 import { TASKS } from "./lib/tasks.mjs";
 
-const { values: opts, positionals } = parseArgs({ options: { out: { type: "string" }, notes: { type: "string" } }, allowPositionals: true });
+const { values: opts, positionals } = parseArgs({ options: { out: { type: "string" }, notes: { type: "string" }, transport: { type: "string", default: "api" } }, allowPositionals: true });
 const outDir = opts.out ? path.resolve(opts.out) : path.join(benchDir, "results");
 fs.mkdirSync(outDir, { recursive: true });
 const rawDir = path.join(benchDir, "results", "raw");
@@ -23,9 +23,12 @@ const files = positionals.length
 const records = files
   .flatMap((f) => fs.readFileSync(f, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)))
   .filter((r) => r.setup && !r.infra)
+  // Subscription runs are estimated costs on a different transport; never pooled with API runs.
+  .filter((r) => (r.transport ?? "api") === opts.transport)
   // Results from before 0.5.0 name the setup by the project's old name.
   .map((r) => (r.setup === "glovebox" ? { ...r, setup: "nostrings" } : r));
-if (!records.length) throw new Error("No results yet. Run node bench/run.mjs first.");
+if (!records.length) throw new Error(`No ${opts.transport} results yet. Run node bench/run.mjs first.`);
+console.log(`Transport: ${opts.transport}${opts.transport === "subscription" ? " (costs estimated at API list prices)" : ""}`);
 
 // Only setups with results, so older result files report as they did.
 const SETUPS = [

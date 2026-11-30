@@ -58,6 +58,59 @@ Choices that affect the comparison:
   `defaults`, or the fixture app's output file. Calculator's display is read
   by a separate nostrings session that the model never sees.
 
+## Running on a Claude subscription
+
+`node run.mjs --transport subscription ...` runs the same tasks and setups
+through the Claude Agent SDK (`lib/agent-sdk.mjs`) on this machine's Claude
+login, so no API key is needed. `ANTHROPIC_API_KEY` is removed from the child's
+environment. The run stops as infrastructure if the SDK reports an API key, or
+any tool other than the setup's own.
+
+Each setup's tools are one in-process MCP server (`mcp__bench__<name>`), with
+the same system prompt. Built-in tools, settings files, hooks, other MCP
+servers and session files are off. Tool calls run one at a time. Recorded tool
+names drop the `mcp__bench__` prefix. `cu` is refused, since Anthropic's
+computer toolset is not an MCP tool.
+
+Tokens are counted per API response from the SDK's stream events. `costUsd` is
+an estimate at API list prices (`PRICES` in `lib/agent.mjs`, cache writes at
+the 5-minute rate), so it compares with API rows. `sdkCostUsd` is Claude
+Code's own figure, higher because it prices the 1-hour cache writes the
+subscription uses. `cacheWrite1h` counts those tokens.
+
+Claude Code adds about 1,100 prompt tokens to every request, even with no
+tools (measured with an empty tool list), and about 1,600 with the nostrings
+tools. In the pilot (calculator × nostrings, 2 round trips) the first request
+had 2,958 prompt tokens, against 1,371 on the API transport. The estimate was
+$0.0112, against $0.0068 to $0.0069 for the two API runs of 2026-11-03. Most of
+the gap is the one-time cache write of the extra prefix (about $0.004 per run).
+Later requests read it back for about $0.0003 each. Expect about $0.004 per run
+plus $0.0003 per round trip above the API transport. That is large on two-step
+tasks, and around 10% on tasks that cost $0.04 to $0.06. In the pilot, round
+trips matched the API runs; what the extra prompt text says is not known, so it
+could change behaviour on other tasks. The subscription's cache lives an hour,
+so a run soon after another one with the same setup reads the shared prefix
+instead of writing it: a second calculator pilot right after the first was
+estimated at $0.0058.
+
+Tool results: Claude Code saves a text result over 50,000 characters to a file
+and shows the model a 2 KB preview, so the runner raises that per tool
+(`anthropic/maxResultSizeChars`) above the bench's own 100,000-character cap; a
+100,000-character result then reaches the model whole. Images are not cut:
+Claude Code re-encodes them as JPEG, and the prompt grows by the same tokens as
+the image's size predicts (about 2,010 for 1568x980). Effort is passed through:
+the same prompt used 158 output tokens at `low` and 484 at `max`.
+
+Rows and file names carry `transport` (files get `-subscription` before the
+label). `--resume` refuses to mix transports, and `node report.mjs` reports API
+rows unless given `--transport subscription`.
+
+Subscription usage limits apply. A rejected rate-limit event ends the run as an
+API error.
+
+Measured 2026-11-30 on macOS 27, Claude Code 2.1.332, Agent SDK 0.3.332,
+claude-sonnet-5-5 at medium effort.
+
 ## Tasks
 
 | Task | App | Kind | Verified by |
@@ -111,6 +164,9 @@ and restores the TextEdit default-format setting and your nostrings config when
 it finishes.
 
 ## Running
+
+Without an API key, add `--transport subscription` to any run below; see
+[Running on a Claude subscription](#running-on-a-claude-subscription).
 
 One-time setup:
 
