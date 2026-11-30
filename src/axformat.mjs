@@ -3,7 +3,7 @@
 //
 // Node shape from a backend: {i, d, role, subrole?, title?, value?, desc?,
 // help?, placeholder?, id?, frame?: [x,y,w,h] screen points, actions?,
-// focused?, selected?, disabled?, settable?}
+// focused?, selected?, disabled?, settable?, edited? (a window with unsaved changes)}
 
 const ROLE_NAMES = {
   AXStaticText: "text",
@@ -113,7 +113,7 @@ export function nodeRecord(node, { toImage } = {}) {
   if (node.placeholder) record.placeholder = node.placeholder;
   if (node.id) record.id = node.id;
   if (node.help) record.help = node.help;
-  for (const flag of ["focused", "selected", "disabled"]) if (node[flag]) record[flag] = true;
+  for (const flag of ["focused", "selected", "disabled", "edited"]) if (node[flag]) record[flag] = true;
   if (node.settable && /text|combo|slider|search/.test(role)) record.settable = true;
   record.actions = (node.actions ?? []).filter((a) => !a.startsWith("Name:")).map(actionName);
   if (node.frame) record.frame = (toImage ? toImage(node.frame) : node.frame).map((v) => Math.round(v));
@@ -135,6 +135,7 @@ export function nodeLine(node, { toImage } = {}) {
   if (node.focused) flags.push("focused");
   if (node.selected) flags.push("selected");
   if (node.disabled) flags.push("disabled");
+  if (node.edited) flags.push("unsaved changes");
   if (node.settable && /text|combo|slider|search/.test(roleName(node))) flags.push("settable");
   if (flags.length) parts.push(`(${flags.join(", ")})`);
   const extra = (node.actions ?? []).filter((a) => !QUIET_ACTIONS.has(a) && !a.startsWith("Name:"));

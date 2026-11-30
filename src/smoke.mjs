@@ -819,6 +819,13 @@ export async function runMacSmoke({ keep = false, foreground = true } = {}) {
       await run(`for (let i = 0; i < 4; i++) { const w = (await fx.windows()).find((x) => /Fixture Window/.test(x.title)); if (!w) break; await fx.window(w.index).close(); }`);
     }
     {
+      // A window with unsaved changes says so in a read, and stops saying so once saved.
+      const line = `(await fx.getAXState({window: (await fx.windows()).find((x) => x.title === "Nostrings Fixture").index, disableDiffing: true, emit: false})).split("\\n").find((l) => /window "Nostrings Fixture"/.test(l))`;
+      const on = await run(`await fx.menu("File > Mark Edited"); await sleep(300); ${line}`);
+      const off = await run(`await fx.menu("File > Mark Edited"); await sleep(300); ${line}`);
+      step("a window with unsaved changes says so, and stops after a save", !on.isError && /unsaved changes/.test(on.text) && !off.isError && !/unsaved changes/.test(off.text), `${on.text.trim()} / ${off.text.trim()}`);
+    }
+    {
       // A new window and a secondary window opened in the background; a
       // second after the secondary one the fixture activates itself (as a
       // report said Firefox did). The focus guard must give focus

@@ -60,6 +60,13 @@ test("tree values keep line breaks, escaped on one line", () => {
   assert.deepEqual(lines, ['0 text area value="Meeting notes\\nAttendees: Alice\\n\\nAction: send"']);
 });
 
+test("a window with unsaved changes says so, and a save shows up in the diff", () => {
+  const edited = formatTree([{ i: 0, d: 0, role: "AXWindow", title: "notes.txt", edited: true }]);
+  assert.deepEqual(edited, ['0 window "notes.txt" (unsaved changes)']);
+  const saved = formatTree([{ i: 0, d: 0, role: "AXWindow", title: "notes.txt" }]);
+  assert.deepEqual(diffTrees(edited, saved), ['~0 window "notes.txt"']);
+});
+
 test("tree lines are compact and diffs are keyed by index", () => {
   const before = formatTree(nodes);
   assert.deepEqual(before, ['0 window "Calc"', '\t1 text "Edit field" value="42"', '\t2 button "7"']);

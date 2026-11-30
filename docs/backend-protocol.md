@@ -202,7 +202,7 @@ Stop Running Scripts and the connection closing cancel the same way.
 
 Node shape in `axTree`: `{i, d, role, subrole?, title?, value?, desc?, help?,
 placeholder?, id?, frame?, actions?, focused?, selected?, disabled?,
-settable?}`. `i` must be stable for the same element for as long as the
+settable?, edited?}` (`edited`: a window with unsaved changes). `i` must be stable for the same element for as long as the
 backend runs. `role` uses the macOS AX names (`AXButton`, `AXTextField`, ...);
 other backends map their native roles onto those.
 
