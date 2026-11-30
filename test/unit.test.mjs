@@ -584,6 +584,64 @@ test("saved scripts: listing skips bad names and tolerates a missing description
   }
 });
 
+test("CLI: time limit, log -n, --sessions are validated; doctor --json is one document", async () => {
+  const cp = await import("node:child_process");
+  const fsm = await import("node:fs");
+  const osm = await import("node:os");
+  const pathm = await import("node:path");
+  const { MAX_TIMEOUT_MS, parseTimeoutMs } = await import("../src/config.mjs");
+  const home = fsm.mkdtempSync(pathm.join(osm.tmpdir(), "ns-"));
+  const bin = pathm.join(pathm.dirname(new URL(import.meta.url).pathname), "..", "bin", "nostrings.mjs");
+  const cli = (...args) => cp.spawnSync(process.execPath, [bin, ...args], { encoding: "utf8", timeout: 60000, env: { ...process.env, NOSTRINGS_HOME: home } });
+  try {
+    assert.equal(MAX_TIMEOUT_MS, 2147483647);
+    assert.equal(parseTimeoutMs("1"), 1);
+    assert.equal(parseTimeoutMs(MAX_TIMEOUT_MS), MAX_TIMEOUT_MS);
+    for (const bad of ["0", "-5", "30s", "1.5", "", MAX_TIMEOUT_MS + 1, 3000000000, NaN, 2.5]) {
+      assert.throws(() => parseTimeoutMs(bad), /1 to 2147483647/, String(bad));
+    }
+    for (const bad of ["-5", "30s", "3000000000"]) {
+      const r = cli("run", "--timeout", bad, "1");
+      assert.notEqual(r.status, 0, bad);
+      assert.match(r.stderr, /whole number of ms, 1 to 2147483647/, bad);
+    }
+    fsm.writeFileSync(pathm.join(home, "actions.log"), "a\nb\nc\n");
+    assert.equal(cli("log", "-n", "2").stdout, "b\nc\n");
+    assert.doesNotMatch(cli("log", "-n", "0").stdout, /[abc]\n/);
+    for (const bad of ["abc", "-1", "1.5"]) {
+      const r = cli("log", "-n", bad);
+      assert.equal(r.status, 1, bad);
+      assert.match(r.stderr, /-n must be a whole number/, bad);
+    }
+    const sessions = cli("smoke", "--android", "--sessions", "3");
+    assert.equal(sessions.status, 1);
+    assert.match(sessions.stderr, /--sessions takes 2/);
+    const doc = cli("doctor", "--json");
+    const report = JSON.parse(doc.stdout);
+    assert.equal(typeof report.ok, "boolean");
+    assert.equal(doc.status, report.ok ? 0 : 1);
+    assert.ok(Array.isArray(report.checks) && report.checks.every((c) => typeof c.level === "string" && typeof c.label === "string"));
+    assert.match(cli("help").stdout, /setup \[--rebuild\] \[--restart\]/);
+  } finally {
+    cli("stop");
+    fsm.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("mcp js refuses a timeout_ms outside 1 to 2147483647", async () => {
+  const { PassThrough } = await import("node:stream");
+  const { serveMcp } = await import("../src/mcp.mjs");
+  const input = new PassThrough();
+  const output = new PassThrough();
+  serveMcp({ input, output });
+  const reply = new Promise((resolve) => output.once("data", (d) => resolve(JSON.parse(String(d).split("\n")[0]))));
+  input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 7, method: "tools/call", params: { name: "js", arguments: { code: "1", timeout_ms: 3000000000 } } })}\n`);
+  const r = (await reply).result;
+  assert.equal(r.isError, true);
+  assert.match(r.content[0].text, /1 to 2147483647/);
+  input.destroy(); // end() would make serveMcp exit the test process
+});
+
 test("action log lines carry route on success and error code on failure", async () => {
   const fsm = await import("node:fs");
   const pathm = await import("node:path");
@@ -1339,6 +1397,40 @@ test("Android AppFunctions: list and result parsing", async () => {
   assert.throws(() => parseAppFunctionResult("Error executing app function: AppFunctionException: Parameter x should be ...\n__exit=255"), { code: "app_function_error" });
 });
 
+test("JsonLines: messages, split chunks, invalid lines and the line cap", async () => {
+  const { PassThrough } = await import("node:stream");
+  const { JsonLines } = await import("../src/jsonlines.mjs");
+  const watch = (opts) => {
+    const stream = new PassThrough();
+    const lines = new JsonLines(stream, opts);
+    const seen = [];
+    for (const type of ["message", "invalid", "overflow"]) lines.on(type, (v) => seen.push([type, v]));
+    return { stream, seen };
+  };
+  const tick = () => new Promise((r) => setImmediate(r));
+  let t = watch();
+  t.stream.write('{"a":1}\n{"b":2}\n');
+  await tick();
+  assert.deepEqual(t.seen, [["message", { a: 1 }], ["message", { b: 2 }]]);
+  t = watch();
+  t.stream.write('{"a":');
+  await tick();
+  assert.deepEqual(t.seen, []);
+  t.stream.write("1}\n");
+  await tick();
+  assert.deepEqual(t.seen, [["message", { a: 1 }]]);
+  t = watch();
+  t.stream.write('nope\n{"ok":true}\n');
+  await tick();
+  assert.deepEqual(t.seen, [["invalid", "nope"], ["message", { ok: true }]]);
+  t = watch({ maxLine: 16 });
+  t.stream.write("x".repeat(17));
+  await tick();
+  t.stream.write('\n{"a":1}\n');
+  await tick();
+  assert.deepEqual(t.seen, [["overflow", undefined]]);
+});
+
 test("Android AppFunctions: approval comes before adb runs anything", async () => {
   const fsm = await import("node:fs");
   const os = await import("node:os");
@@ -1367,6 +1459,11 @@ test("Android AppFunctions: approval comes before adb runs anything", async () =
     const line = fsm.readFileSync(marker, "utf8");
     assert.match(line, /--package com\.example\.notes --function 'createNote' --parameters '\{"title":"it'\\''s"\}'/);
     await assert.rejects(ok.callAppFunction("not a package", "x", {}), { code: "bad_request" });
+    await ok.callAppFunction("com.example.notes", "slow", {}, { timeout: 5000 });
+    assert.match(fsm.readFileSync(marker, "utf8"), /--function 'slow'.*--timeout-duration 5 /);
+    for (const timeout of [400_000, 0, -1, "5", NaN]) {
+      await assert.rejects(ok.callAppFunction("com.example.notes", "x", {}, { timeout }), { code: "bad_request" });
+    }
   } finally {
     if (saved == null) delete process.env.NOSTRINGS_ADB; else process.env.NOSTRINGS_ADB = saved;
     fsm.rmSync(dir, { recursive: true, force: true });

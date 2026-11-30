@@ -2,20 +2,21 @@
 // nostrings command line: MCP server, CLI sessions, setup, and approvals.
 import fs from "node:fs";
 import { parseArgs } from "node:util";
-import { loadConfig, paths, readUserConfig, VERSION, writeUserConfig } from "../src/config.mjs";
+import { loadConfig, parseTimeoutMs, paths, readUserConfig, VERSION, writeUserConfig } from "../src/config.mjs";
 
 const USAGE = `nostrings ${VERSION} — scriptable computer use for coding agents
 
 Usage:
   nostrings init [--yes] [--android-only]
                                     Set up everything: helper, permissions, agents, a test
-  nostrings setup [--rebuild] [--input-monitoring]
-                                    Build the helper and ask macOS for permissions
+  nostrings setup [--rebuild] [--restart] [--input-monitoring]
+                                    Build the helper and ask macOS for permissions;
+                                    --restart quits and reopens the helper so a new grant shows
   nostrings signing [--create] [--trust]  Make grants survive rebuilds; --trust stops keychain prompts
-  nostrings doctor                   Check that everything is ready
+  nostrings doctor [--json]          Check that everything is ready (--json: one JSON document)
   nostrings mcp                      Run the stdio MCP server (tools: js, js_reset)
   nostrings run [code] [-f file]     Run a script in a persistent CLI session
-        [--session name] [--title t] [--timeout ms]
+        [--session name] [--title t] [--timeout ms, 1 to 2147483647]
                                     Reads code from stdin when no code or file is given.
                                     Screenshots are saved to files and printed as paths.
   nostrings scripts [--examples]     List saved scripts (~/.nostrings/scripts);
@@ -46,6 +47,14 @@ function die(message) {
   process.exit(1);
 }
 
+function checkTimeout(value) {
+  try {
+    return parseTimeoutMs(value);
+  } catch (error) {
+    return die(`--timeout: ${error.message}`);
+  }
+}
+
 function printResult(result) {
   for (const block of result.content ?? []) {
     if (block.type === "text") process.stdout.write(`${block.text}\n`);
@@ -72,13 +81,10 @@ function editList(list, apps, add) {
   return next;
 }
 
-async function doctor() {
-  const lines = [];
-  let ok = true;
-  const check = (pass, label, fix) => {
-    lines.push(`${pass ? "ok  " : "FAIL"}  ${label}${!pass && fix ? `\n      ${fix}` : ""}`);
-    if (!pass) ok = false;
-  };
+async function doctor(flags) {
+  const checks = [];
+  const add = (level, label, fix) => checks.push(fix ? { level, label, fix } : { level, label });
+  const check = (pass, label, fix) => add(pass ? "ok" : "fail", label, pass ? undefined : fix);
   const [major, minor] = process.versions.node.split(".").map(Number);
   check(major > 20 || (major === 20 && minor >= 10), `Node ${process.versions.node} (need 20.10+)`);
   {
@@ -89,8 +95,7 @@ async function doctor() {
       const runner = await startRunner();
       runner.child.kill("SIGKILL");
       const iso = runner.isolation;
-      lines.push(`${iso.warnings.length ? "warn" : "ok  "}  Script runner: ${describeIsolation(iso)}`);
-      for (const warning of iso.warnings) lines.push(`      ${warning}`);
+      add(iso.warnings.length ? "warn" : "ok", `Script runner: ${describeIsolation(iso)}`, iso.warnings.join("; "));
     } catch (error) {
       check(false, "Script runner starts", error.message);
     }
@@ -114,20 +119,14 @@ async function doctor() {
         check(true, `Helper running (pid ${ping.pid}, v${ping.version})`);
         const bg = ping.background ?? {};
         const bgOk = bg.postEventRecord && bg.setIntegerField && bg.processSerialNumber;
-        lines.push(
-          bgOk
-            ? "ok    Background input available (apps stay in the background)"
-            : `warn  Background input unavailable on this macOS; apps will be brought forward (${Object.entries(bg).filter(([, v]) => !v).map(([k]) => k).join(", ") || "old helper"})`,
-        );
+        if (bgOk) add("ok", "Background input available (apps stay in the background)");
+        else add("warn", `Background input unavailable on this macOS; apps will be brought forward (${Object.entries(bg).filter(([, v]) => !v).map(([k]) => k).join(", ") || "old helper"})`);
         const perms = await backend.request("permissions", {});
         check(perms.accessibility, "Accessibility granted to Nostrings Helper", "System Settings > Privacy & Security > Accessibility: enable Nostrings Helper");
         check(perms.screenRecording, "Screen Recording granted to Nostrings Helper", "System Settings > Privacy & Security > Screen & System Audio Recording: enable Nostrings Helper, then run: nostrings setup --restart");
         // In testing, Escape only reached the helper with Input Monitoring.
-        lines.push(
-          perms.inputMonitoring
-            ? "ok    Input Monitoring granted: pressing Escape stops a running script"
-            : "info  Input Monitoring not granted (optional): Escape will not stop scripts; switching to another app still does",
-        );
+        if (perms.inputMonitoring) add("ok", "Input Monitoring granted: pressing Escape stops a running script");
+        else add("info", "Input Monitoring not granted (optional): Escape will not stop scripts; switching to another app still does");
       } catch (error) {
         check(false, "Helper reachable", error.message);
       } finally {
@@ -135,14 +134,16 @@ async function doctor() {
       }
     }
   } else {
-    lines.push(`info  No desktop backend for ${process.platform}; Android devices only. See docs/roadmap.md.`);
+    add("info", `No desktop backend for ${process.platform}; Android devices only. See docs/roadmap.md.`);
   }
   const { doctorChecks } = await import("../src/backends/android.mjs");
-  for (const { level, label, fix } of await doctorChecks()) {
-    if (level === "fail") check(false, label, fix);
-    else lines.push(`${level === "ok" ? "ok  " : level}  ${label}${level !== "ok" && fix ? `\n      ${fix}` : ""}`);
-  }
-  process.stdout.write(`${lines.join("\n")}\n`);
+  for (const { level, label, fix } of await doctorChecks()) add(level, label, level === "ok" ? undefined : fix);
+  const ok = !checks.some((c) => c.level === "fail");
+  process.stdout.write(
+    flags.json
+      ? `${JSON.stringify({ ok, checks })}\n`
+      : `${checks.map((c) => `${(c.level === "fail" ? "FAIL" : c.level).padEnd(4)}  ${c.label}${c.fix ? `\n      ${c.fix}` : ""}`).join("\n")}\n`,
+  );
   if (!ok) process.exitCode = 1;
 }
 
@@ -305,8 +306,11 @@ async function init(flags) {
 
 async function main() {
   const [command, ...rest] = process.argv.slice(2);
+  // parseArgs rejects "--timeout -5" and "-n -1" as ambiguous; join them so our messages show.
+  const args = [];
+  for (const a of rest) args.push(["--timeout", "-n"].includes(args.at(-1)) && /^-\d/.test(a) ? `${args.pop()}=${a}` : a);
   const { values: flags, positionals } = parseArgs({
-    args: rest,
+    args,
     allowPositionals: true,
     options: {
       file: { type: "string", short: "f" },
@@ -315,6 +319,7 @@ async function main() {
       timeout: { type: "string" },
       rebuild: { type: "boolean" },
       restart: { type: "boolean" },
+      json: { type: "boolean" },
       "input-monitoring": { type: "boolean" },
       create: { type: "boolean" },
       trust: { type: "boolean" },
@@ -368,7 +373,7 @@ async function main() {
           code,
           title: flags.title,
           session: flags.session,
-          timeoutMs: flags.timeout ? Number(flags.timeout) : undefined,
+          timeoutMs: flags.timeout === undefined ? undefined : checkTimeout(flags.timeout),
           client: process.env.NOSTRINGS_CLIENT,
         }),
       );
@@ -398,7 +403,7 @@ async function main() {
           code: `await ui.scripts.run(${JSON.stringify(name)}, ${JSON.stringify(args)})`,
           title: `script ${name}`,
           session: flags.session ?? `script-${name}`,
-          timeoutMs: flags.timeout ? Number(flags.timeout) : undefined,
+          timeoutMs: flags.timeout === undefined ? undefined : checkTimeout(flags.timeout),
           client: process.env.NOSTRINGS_CLIENT,
         }),
       );
@@ -415,6 +420,7 @@ async function main() {
       return;
     }
     case "smoke": {
+      if (flags.sessions !== undefined && flags.sessions !== "2") die("--sessions takes 2 (two sessions at once)");
       const { runSmoke, runAndroidSmoke, runAndroidSessionsSmoke, runMacSmoke } = await import("../src/smoke.mjs");
       const passed = flags.android ? await (flags.sessions === "2" ? runAndroidSessionsSmoke : runAndroidSmoke)({ serial: flags.serial, keep: flags.keep }) : flags.macos ? await runMacSmoke({ keep: flags.keep, foreground: !flags["background-only"] }) : await runSmoke({ full: flags.full });
       process.exitCode = passed ? 0 : 1;
@@ -478,7 +484,7 @@ async function main() {
       return;
     }
     case "doctor":
-      await doctor();
+      await doctor(flags);
       return;
     case "android-broker": {
       // Internal: started by the first session that uses a phone.
@@ -509,8 +515,8 @@ async function main() {
       process.stdout.write(`${JSON.stringify(loadConfig(), null, 2)}\n`);
       return;
     case "log": {
-      const n = Number(flags.n ?? 20);
-      const lines = fs.existsSync(paths.log) ? fs.readFileSync(paths.log, "utf8").trim().split("\n").slice(-n) : [];
+      const n = flags.n === undefined ? 20 : /^\d+$/.test(flags.n) ? Number(flags.n) : die("-n must be a whole number");
+      const lines = n && fs.existsSync(paths.log) ? fs.readFileSync(paths.log, "utf8").trim().split("\n").slice(-n) : [];
       process.stdout.write(lines.length ? `${lines.join("\n")}\n` : "No actions logged yet.\n");
       return;
     }
