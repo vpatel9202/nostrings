@@ -180,9 +180,10 @@ windows).
   for the menu to close. `modifiers` is a list such as `["shift"]`.
 - `app.doubleClick(target)`, `app.rightClick(target)`.
 - `app.pressKey(keys, {repeat})`. xdotool syntax: `Return`, `Tab`, `Escape`,
-  `BackSpace`, `Delete`, `Up`, `Page_Down`, `F5`, `ctrl+a`, `shift+Tab`,
-  `super+c` (super is Cmd on macOS). Space-separated keys press in sequence:
-  `"ctrl+a BackSpace"`. Keys go to the app's key window.
+  `BackSpace`, `Delete`, `Up`, `Page_Down`, `F5`, `super+a`, `shift+Tab`,
+  `super+c` (super is Cmd on macOS, so select all is `super+a`; `ctrl+a` moves
+  to the start of the line there). Space-separated keys press in sequence:
+  `"super+a BackSpace"`. Keys go to the app's key window.
 - `app.typeText(text, {exact})`. Types literal text; `\n` presses Return and
   `\t` presses Tab. On macOS typed text goes through the app's text system,
   so its autocorrect, autocapitalization and autocomplete apply (TextEdit

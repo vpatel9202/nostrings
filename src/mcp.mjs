@@ -8,7 +8,7 @@ const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 export const JS_DESCRIPTION = `Run JavaScript in a persistent computer-use session. Put a whole step in one call: several actions, then one read. Top-level const/let/function/await persist across calls until js_reset (redeclaring is fine).
 
 const calc = await ui.getApp("Calculator");   // name, bundle id, or "pid:123"; launches if needed, does not steal focus
-await calc.pressKey("Escape");                 // xdotool syntax: Return, Tab, ctrl+a, super+c (super = Cmd)
+await calc.pressKey("Escape");                 // xdotool syntax: Return, Tab, super+a, super+c (super = Cmd; on macOS ctrl+a goes to line start)
 await calc.typeText("12*3=");                  // "\\n" presses Return
 await calc.getAXState();                       // text accessibility tree; later reads return only changes
 
