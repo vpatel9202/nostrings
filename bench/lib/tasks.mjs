@@ -11,7 +11,7 @@ import {
   androidConfig,
   androidLabels,
   closeBenchTextEdit,
-  closeFinderWindow,
+  closeFinderWindows,
   launchFixture,
   oracleKeys,
   oracleRead,
@@ -203,7 +203,7 @@ export const TASKS = [
     kind: "text",
     prompt: 'In Finder, the folder "finder-task" is open. Rename the file draft-v1.txt to final-report.txt.',
     async setup() {
-      await closeFinderWindow("finder-task");
+      await closeFinderWindows(finderRoot);
       fs.rmSync(finderRoot, { recursive: true, force: true });
       finderDir = path.join(finderRoot, String(Date.now()), "finder-task");
       fs.mkdirSync(finderDir, { recursive: true });
@@ -226,7 +226,7 @@ export const TASKS = [
       return { ok, detail: `folder holds ${names.join(", ")}` };
     },
     async teardown() {
-      await closeFinderWindow("finder-task");
+      await closeFinderWindows(finderRoot);
     },
   },
   {

@@ -53,8 +53,17 @@ export async function closeBenchTextEdit() {
   await sleep(500);
 }
 
-export async function closeFinderWindow(name) {
-  await osascript(`tell application "Finder" to close (every window whose name is "${name}")`).catch(() => {});
+// By folder, not name: once setup deletes a run's folder, Finder renames its
+// window to the parent folder ("finder") and a name match misses it.
+export async function closeFinderWindows(dir) {
+  const url = new URL(`file://${dir}`).href;
+  await osascript(`tell application "Finder"
+  repeat with w in (get every Finder window)
+    try
+      if (URL of (target of w)) starts with ${JSON.stringify(url)} then close w
+    end try
+  end repeat
+end tell`).catch(() => {});
 }
 
 export async function quitFixture() {

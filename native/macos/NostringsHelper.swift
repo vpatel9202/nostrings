@@ -2240,12 +2240,31 @@ func screenshot(_ params: [String: Any]) throws -> [String: Any] {
             guard let window = content.windows.first(where: { Int($0.windowID) == windowId }) else {
                 throw HelperError("Window \(windowId) is not capturable (closed, or on another Space?)", code: "no_window")
             }
-            let filter = SCContentFilter(desktopIndependentWindow: window)
             let config = SCStreamConfiguration()
             config.width = width
             config.height = height
             config.showsCursor = false
             config.scalesToFit = true
+            // A window capture also takes the window's child windows (tooltips,
+            // popovers) and scales their combined bounds into the image, so one
+            // sticking out past the window shrinks and shifts everything; clients map
+            // image pixels onto the window's frame. When the app has windows in
+            // front of this one that overlap it, capture the display with just those
+            // windows instead, cropped to the window.
+            let filter: SCContentFilter
+            let pid = window.owningApplication?.processID
+            let above = Set(((CGWindowListCopyWindowInfo([.optionOnScreenAboveWindow], CGWindowID(windowId)) as? [[String: Any]]) ?? [])
+                .filter { ($0[kCGWindowOwnerPID as String] as? Int32) == pid }
+                .compactMap { ($0[kCGWindowNumber as String] as? NSNumber)?.uint32Value })
+            let front = content.windows.filter { above.contains($0.windowID) && $0.isOnScreen && $0.frame.intersects(window.frame) }
+            if window.isOnScreen, !front.isEmpty,
+               let display = content.displays.max(by: { $0.frame.intersection(window.frame).width * $0.frame.intersection(window.frame).height < $1.frame.intersection(window.frame).width * $1.frame.intersection(window.frame).height }),
+               display.frame.contains(window.frame) {
+                filter = SCContentFilter(display: display, including: [window] + front)
+                config.sourceRect = window.frame.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY)
+            } else {
+                filter = SCContentFilter(desktopIndependentWindow: window)
+            }
             if #available(macOS 14.0, *) { config.ignoreShadowsSingleWindow = true }
             captured = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
         } catch {
