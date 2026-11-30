@@ -73,7 +73,9 @@ function roleName(node) {
 function quote(text) {
   // Scroll positions and sliders report floats like 0.1851851791143417.
   if (/^-?\d+\.\d{4,}$/.test(text)) text = String(Number(Number(text).toFixed(3)));
-  return JSON.stringify(text.replace(/\s+/g, " ").trim());
+  // Keep line breaks (JSON escapes them, so the node stays one line); agents editing text need them.
+  const tidy = text.replace(/\r\n?/g, "\n").replace(/[^\S\n]+/g, " ").replace(/ ?\n ?/g, "\n").trim();
+  return JSON.stringify(tidy);
 }
 
 // Actions that are implied by the role or covered by click()/scroll().

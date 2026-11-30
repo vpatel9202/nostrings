@@ -55,6 +55,11 @@ const nodes = [
   { i: 2, d: 1, role: "AXButton", desc: "7", actions: ["AXPress"] },
 ];
 
+test("tree values keep line breaks, escaped on one line", () => {
+  const lines = formatTree([{ i: 0, d: 0, role: "AXTextArea", value: "Meeting notes\r\n  Attendees:   Alice\n\nAction: send\t" }]);
+  assert.deepEqual(lines, ['0 text area value="Meeting notes\\nAttendees: Alice\\n\\nAction: send"']);
+});
+
 test("tree lines are compact and diffs are keyed by index", () => {
   const before = formatTree(nodes);
   assert.deepEqual(before, ['0 window "Calc"', '\t1 text "Edit field" value="42"', '\t2 button "7"']);

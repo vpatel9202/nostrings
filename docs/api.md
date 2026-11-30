@@ -79,7 +79,8 @@ await calc.getAXState();
   again for current indices.
 - Line format: `<index> <role> "<label>" value="..." id=... help="..."
   (focused, selected, disabled, settable) actions: ...`. Indentation is depth.
-  Indices are stable for the life of the session, so a diff means what it says.
+  Quoted text is a JSON string: a line break in a value shows as `\n`, and
+  runs of spaces and tabs become one space. Indices are stable for the life of the session, so a diff means what it says.
 - `app.getScreenshot({window, format, quality, emit})` returns
   `{width, height, mimeType, data}` and adds the image to the result. Over the
   CLI the image is saved to a file and the path is printed.
