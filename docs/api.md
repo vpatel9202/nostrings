@@ -466,7 +466,8 @@ await clock.getAXState();
   offer to agents (Android 16 and later, through the `cmd app_function`
   shell command, so a build that has it) as `[{package, id, enabled,
   schema}]`, and `phone.callAppFunction(pkg, id, params, {timeout})` runs
-  one and returns the app's result document, a step with no screen at all.
+  one and returns the app's result document, a step with no screen at all
+  (`timeout` in milliseconds, default 30000, at most 300000).
   Listing asks once per session under the `ask` approval setting (key
   `android:appfunctions`; it shows which apps are installed); a call asks
   like opening that app, and once per session on a locked phone. Both are

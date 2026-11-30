@@ -1392,6 +1392,40 @@ test("Android AppFunctions: list and result parsing", async () => {
   assert.throws(() => parseAppFunctionResult("Error executing app function: AppFunctionException: Parameter x should be ...\n__exit=255"), { code: "app_function_error" });
 });
 
+test("JsonLines: messages, split chunks, invalid lines and the line cap", async () => {
+  const { PassThrough } = await import("node:stream");
+  const { JsonLines } = await import("../src/jsonlines.mjs");
+  const watch = (opts) => {
+    const stream = new PassThrough();
+    const lines = new JsonLines(stream, opts);
+    const seen = [];
+    for (const type of ["message", "invalid", "overflow"]) lines.on(type, (v) => seen.push([type, v]));
+    return { stream, seen };
+  };
+  const tick = () => new Promise((r) => setImmediate(r));
+  let t = watch();
+  t.stream.write('{"a":1}\n{"b":2}\n');
+  await tick();
+  assert.deepEqual(t.seen, [["message", { a: 1 }], ["message", { b: 2 }]]);
+  t = watch();
+  t.stream.write('{"a":');
+  await tick();
+  assert.deepEqual(t.seen, []);
+  t.stream.write("1}\n");
+  await tick();
+  assert.deepEqual(t.seen, [["message", { a: 1 }]]);
+  t = watch();
+  t.stream.write('nope\n{"ok":true}\n');
+  await tick();
+  assert.deepEqual(t.seen, [["invalid", "nope"], ["message", { ok: true }]]);
+  t = watch({ maxLine: 16 });
+  t.stream.write("x".repeat(17));
+  await tick();
+  t.stream.write('\n{"a":1}\n');
+  await tick();
+  assert.deepEqual(t.seen, [["overflow", undefined]]);
+});
+
 test("Android AppFunctions: approval comes before adb runs anything", async () => {
   const fsm = await import("node:fs");
   const os = await import("node:os");
@@ -1420,6 +1454,11 @@ test("Android AppFunctions: approval comes before adb runs anything", async () =
     const line = fsm.readFileSync(marker, "utf8");
     assert.match(line, /--package com\.example\.notes --function 'createNote' --parameters '\{"title":"it'\\''s"\}'/);
     await assert.rejects(ok.callAppFunction("not a package", "x", {}), { code: "bad_request" });
+    await ok.callAppFunction("com.example.notes", "slow", {}, { timeout: 5000 });
+    assert.match(fsm.readFileSync(marker, "utf8"), /--function 'slow'.*--timeout-duration 5 /);
+    for (const timeout of [400_000, 0, -1, "5", NaN]) {
+      await assert.rejects(ok.callAppFunction("com.example.notes", "x", {}, { timeout }), { code: "bad_request" });
+    }
   } finally {
     if (saved == null) delete process.env.NOSTRINGS_ADB; else process.env.NOSTRINGS_ADB = saved;
     fsm.rmSync(dir, { recursive: true, force: true });

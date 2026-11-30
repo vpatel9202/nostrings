@@ -491,9 +491,10 @@ export class AndroidBackend extends EventEmitter {
     return parseAppFunctions(text);
   }
 
-  async callAppFunction(pkg, id, params = {}, { timeout = 30 } = {}) {
+  async callAppFunction(pkg, id, params = {}, { timeout = 30_000 } = {}) {
     if (!PACKAGE_NAME.test(String(pkg))) throw codedError(`Not a package name: ${pkg}`, "bad_request");
     if (typeof id !== "string" || !id || id.length > 300) throw codedError("A function id is required", "bad_request");
+    if (typeof timeout !== "number" || !(timeout > 0) || timeout > 300_000) throw codedError("timeout is in milliseconds, above 0 and at most 300000", "bad_request");
     if (!this.child) await this.connect();
     await authorize({
       client: this.client,
@@ -510,7 +511,7 @@ export class AndroidBackend extends EventEmitter {
       if (info.locked) await authorizeLocked({ client: this.client, device: this.label, approved: this.approved, ...(this.prompt ? { prompt: this.prompt } : {}) });
     }
     const quote = (s) => `'${String(s).replace(/'/g, "'\\''")}'`;
-    const seconds = Math.max(1, Math.min(300, Math.round(Number(timeout) || 30)));
+    const seconds = Math.ceil(timeout / 1000);
     const cmd = `cmd app_function execute-app-function --package ${pkg} --function ${quote(id)} --parameters ${quote(JSON.stringify(params ?? {}))} --timeout-duration ${seconds}`;
     // The command exits non-zero when the function fails; keep its message.
     const text = (await adb(["-s", this.transport, "shell", `${cmd} 2>&1; echo "__exit=$?"`], { timeout: (seconds + 15) * 1000 })).trim();
