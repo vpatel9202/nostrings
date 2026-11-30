@@ -923,10 +923,15 @@ func scroll(_ params: [String: Any]) throws -> [String: Any] {
     let dy = Int32(-max(-500, min(500, params.int("dy") ?? 0)))
     let dx = Int32(-max(-500, min(500, params.int("dx") ?? 0)))
     let steps = max(abs(dy), abs(dx), 1)
-    for i in 0..<steps {
+    // Up to 10 lines go one per event, as always; larger amounts send up to 10
+    // lines per event so 500 lines take 50 events (~0.75 s) instead of ~7.5 s.
+    let chunk: Int32 = steps <= 10 ? 1 : 10
+    var i: Int32 = 0
+    while i < steps {
         if workCancelled() { break }
-        let sy: Int32 = i < abs(dy) ? (dy > 0 ? 1 : -1) : 0
-        let sx: Int32 = i < abs(dx) ? (dx > 0 ? 1 : -1) : 0
+        let sy = max(0, min(chunk, abs(dy) - i)) * (dy > 0 ? 1 : -1)
+        let sx = max(0, min(chunk, abs(dx) - i)) * (dx > 0 ? 1 : -1)
+        i += chunk
         let e = CGEvent(scrollWheelEvent2Source: eventSource, units: .line, wheelCount: 2, wheel1: sy, wheel2: sx, wheel3: 0)
         e?.location = point
         // Some clients (remote desktop viewers) read only the point and fixed-point
