@@ -151,11 +151,18 @@ async function dryRun() {
 }
 
 async function smoke(name) {
-  const setup = await SETUPS[name](tasks[0]);
-  if (subscription && !setup.tools.every((t) => t.name && t.input_schema)) fail(`${name} has tools the subscription transport can't offer; run it with --transport api`);
-  const tools = setup.tools.map((t) => t.name ?? t.type).join(", ");
-  console.log(`ok   ${name}: ${setup.tools.length} tool entr${setup.tools.length === 1 ? "y" : "ies"} (${tools})`);
-  setup.close();
+  // Some setups attach to the task's app at once (cu), and a fixture app only
+  // runs after its task's setup.
+  await tasks[0].setup();
+  try {
+    const setup = await SETUPS[name](tasks[0]);
+    if (subscription && !setup.tools.every((t) => t.name && t.input_schema)) fail(`${name} has tools the subscription transport can't offer; run it with --transport api`);
+    const tools = setup.tools.map((t) => t.name ?? t.type).join(", ");
+    console.log(`ok   ${name}: ${setup.tools.length} tool entr${setup.tools.length === 1 ? "y" : "ies"} (${tools})`);
+    setup.close();
+  } finally {
+    await tasks[0].teardown().catch(() => {});
+  }
 }
 
 function git(...args) {
