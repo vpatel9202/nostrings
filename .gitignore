@@ -12,3 +12,7 @@ bench/.env
 .beads/proxieddb/
 *.gate.lock*
 native/android/build/
+
+# graphify: share only graph.json; the rest is rebuilt locally
+graphify-out/*
+!graphify-out/graph.json
