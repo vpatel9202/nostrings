@@ -40,7 +40,11 @@ export function costOf(model, turns) {
   return turns.reduce((n, t) => n + turnCost(model, t), 0);
 }
 
-const SYSTEM = `You operate apps on the user's Mac through the tools provided. Complete the task yourself without asking questions. When the task is done, reply with one line starting with DONE. If you cannot finish, reply with one line starting with FAILED and the reason.`;
+export const SYSTEM = `You operate apps on the user's Mac through the tools provided. Complete the task yourself without asking questions. When the task is done, reply with one line starting with DONE. If you cannot finish, reply with one line starting with FAILED and the reason.`;
+
+export function systemFor(setup) {
+  return setup.instructions ? `${SYSTEM}\n\nNotes from the tool server:\n${setup.instructions}` : SYSTEM;
+}
 
 // Dimensions from a PNG or JPEG header, for image accounting.
 export function imageSize(base64) {
@@ -65,7 +69,7 @@ export function visualTokens({ width, height }) {
   return tokens(s);
 }
 
-function resultStats(results) {
+export function resultStats(results) {
   let chars = 0;
   const images = [];
   for (const r of results) {
@@ -85,7 +89,7 @@ function resultStats(results) {
 // crosses the cap instead of after.
 export async function runAgent({ model, effort, setup, prompt, followUps = [], maxTurns = 40, runCap = Infinity }) {
   const client = new Anthropic({ maxRetries: 8 });
-  const system = setup.instructions ? `${SYSTEM}\n\nNotes from the tool server:\n${setup.instructions}` : SYSTEM;
+  const system = systemFor(setup);
   const messages = [];
   const turns = [];
   const segments = [];

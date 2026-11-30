@@ -12,6 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { PRICES, runAgent } from "./lib/agent.mjs";
+import { runAgentSubscription } from "./lib/agent-sdk.mjs";
 import { FIXTURE_BUNDLE_ID, androidConfig, benchDir, buildFixture, closeOracle, readJsonLines, repoDir, sh, sleep, workDir } from "./lib/env.mjs";
 import { quantile, summarize } from "./lib/metrics.mjs";
 import { SETUPS } from "./lib/setups.mjs";
@@ -25,6 +26,8 @@ const { values: opts } = parseArgs({
     n: { type: "string", default: "1" },
     model: { type: "string", default: "claude-sonnet-5-5" },
     effort: { type: "string", default: "medium" },
+    // api: the Messages API (needs ANTHROPIC_API_KEY). subscription: the Claude Agent SDK on the Claude login; cost is estimated at API list prices.
+    transport: { type: "string", default: "api" },
     // Dollar cap for the whole output file, including runs already in it.
     budget: { type: "string", default: "10" },
     // Most one run may spend; default scales with the model's input price.
@@ -45,9 +48,13 @@ const { values: opts } = parseArgs({
 const envFile = path.join(benchDir, ".env");
 if (fs.existsSync(envFile)) process.loadEnvFile(envFile);
 
+if (!["api", "subscription"].includes(opts.transport)) fail(`Unknown --transport ${opts.transport}; use api or subscription`);
+const subscription = opts.transport === "subscription";
 const setupNames = opts.setups.split(",").map((s) => s.trim());
 for (const name of setupNames) if (!SETUPS[name]) throw new Error(`Unknown setup ${name}; use ${Object.keys(SETUPS).join(", ")}`);
 const tasks = opts.tasks === "all" ? TASKS : opts.tasks.split(",").map((id) => TASKS.find((t) => t.id === id) ?? fail(`Unknown task ${id}`));
+// The computer toolset is a Messages API feature; the SDK can only offer plain tools.
+if (subscription && setupNames.includes("cu")) fail("cu uses Anthropic's computer toolset, which the subscription transport can't offer; run it with --transport api");
 const n = Number(opts.n);
 androidConfig.serial = opts["android-serial"] ?? null;
 const isAndroid = (task) => task.platform === "android";
@@ -145,6 +152,7 @@ async function dryRun() {
 
 async function smoke(name) {
   const setup = await SETUPS[name](tasks[0]);
+  if (subscription && !setup.tools.every((t) => t.name && t.input_schema)) fail(`${name} has tools the subscription transport can't offer; run it with --transport api`);
   const tools = setup.tools.map((t) => t.name ?? t.type).join(", ");
   console.log(`ok   ${name}: ${setup.tools.length} tool entr${setup.tools.length === 1 ? "y" : "ies"} (${tools})`);
   setup.close();
@@ -200,15 +208,16 @@ async function benchmark() {
     const header = lines.filter((r) => r.type === "header").at(-1);
     if (!header) fail(`${outFile} has no header record; it was written by an older harness`);
     if ((header.sha !== sha && header.sha !== opts["accept-sha"]) || header.dirty !== dirty) fail(`${outFile} was recorded at ${header.sha}${header.dirty ? " (dirty)" : ""}; this checkout is ${sha}${dirty ? " (dirty)" : ""}. Pass --accept-sha ${header.sha} only if the change cannot affect the runs already recorded.`);
+    if ((header.transport ?? "api") !== opts.transport) fail(`${outFile} is ${header.transport ?? "api"}; pass --transport ${header.transport ?? "api"}`);
     if (header.model !== opts.model || header.effort !== opts.effort) fail(`${outFile} is ${header.model} ${header.effort}; pass the same --model and --effort`);
     records = lines.filter((r) => r.type !== "header");
     // Each resume gets its own header, so the file shows which SHA ran what.
-    fs.appendFileSync(outFile, `${JSON.stringify({ type: "header", date: new Date().toISOString(), model: opts.model, effort: opts.effort, sha, dirty, versions: versions(), resumedFrom: header.sha })}\n`);
+    fs.appendFileSync(outFile, `${JSON.stringify({ type: "header", date: new Date().toISOString(), model: opts.model, effort: opts.effort, transport: opts.transport, sha, dirty, versions: versions(), resumedFrom: header.sha })}\n`);
   } else {
     const stamp = new Date().toISOString().slice(0, 10);
-    outFile = path.join(rawDir, `${stamp}-${opts.model}-${opts.effort}${opts.label ? `-${opts.label}` : ""}.jsonl`);
+    outFile = path.join(rawDir, `${stamp}-${opts.model}-${opts.effort}${subscription ? "-subscription" : ""}${opts.label ? `-${opts.label}` : ""}.jsonl`);
     if (fs.existsSync(outFile)) fail(`${path.relative(process.cwd(), outFile)} exists; continue it with --resume, or pass --label for a new file`);
-    const header = { type: "header", date: new Date().toISOString(), model: opts.model, effort: opts.effort, sha, dirty, versions: versions() };
+    const header = { type: "header", date: new Date().toISOString(), model: opts.model, effort: opts.effort, transport: opts.transport, sha, dirty, versions: versions() };
     fs.writeFileSync(outFile, `${JSON.stringify(header)}\n`);
   }
   budget.spent = records.reduce((s, r) => s + (r.costUsd ?? 0), 0);
@@ -269,11 +278,11 @@ async function benchmark() {
 }
 
 function finish(outFile) {
-  console.log(`$${budget.spent.toFixed(2)} spent in this file. Results: ${path.relative(process.cwd(), outFile)}`);
+  console.log(`$${budget.spent.toFixed(2)} ${subscription ? "estimated (API list prices)" : "spent"} in this file. Results: ${path.relative(process.cwd(), outFile)}`);
 }
 
 async function runOne(task, setupName, rep, cap, transcriptDir) {
-  const base = { date: new Date().toISOString(), model: opts.model, effort: opts.effort, setup: setupName, task: task.id, kind: task.kind, rep };
+  const base = { date: new Date().toISOString(), model: opts.model, effort: opts.effort, transport: opts.transport, setup: setupName, task: task.id, kind: task.kind, rep };
   const infra = (error) => ({ ...base, infra: true, success: false, error, costUsd: 0, wallMs: 0 });
   try {
     await task.setup();
@@ -299,7 +308,7 @@ async function runOne(task, setupName, rep, cap, transcriptDir) {
   const started = Date.now();
   let agent;
   try {
-    agent = await runAgent({ model: opts.model, effort: opts.effort, setup, prompt: task.prompt, followUps: task.followUps, maxTurns: task.maxTurns ?? maxTurns, runCap: cap });
+    agent = await (subscription ? runAgentSubscription : runAgent)({ model: opts.model, effort: opts.effort, setup, prompt: task.prompt, followUps: task.followUps, maxTurns: task.maxTurns ?? maxTurns, runCap: cap });
   } catch (e) {
     agent = { usage: {}, turns: [], segments: [], finalText: "", stopReason: "harness-error", apiError: e.message, cost: 0 };
   }
@@ -322,7 +331,7 @@ async function runOne(task, setupName, rep, cap, transcriptDir) {
 
   const summary = summarize(setupName, task, agent);
   const cheated = summary.sideDoors.length > 0;
-  const isInfra = check.broken === true || ["api-error", "harness-error"].includes(agent.stopReason);
+  const isInfra = check.broken === true || ["api-error", "harness-error", "model-mismatch"].includes(agent.stopReason);
   const record = {
     ...base,
     infra: isInfra,
@@ -333,6 +342,7 @@ async function runOne(task, setupName, rep, cap, transcriptDir) {
     finalText: agent.finalText?.slice(0, 300) ?? null,
     usage: agent.usage,
     costUsd: Number(agent.cost.toFixed(4)),
+    ...(subscription ? { sdkCostUsd: Number((agent.sdkCostUsd ?? 0).toFixed(4)), cacheWrite1h: agent.cacheWrite1h ?? 0, usageMismatch: agent.usageMismatch } : {}),
     wallMs,
     // Host-side watch (null on Android tasks or when nothing could be sampled).
     focusSteals: watched?.focusSteals ?? null,
