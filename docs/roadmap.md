@@ -22,8 +22,9 @@ init`, saved scripts, and the backend conformance check.
 5. **Benchmark again** once Windows and Linux exist: the published numbers
    are from 0.3.0 (then called glovebox) and cover macOS only.
 
-Open bug: horizontal background scroll has not been tried in a remote
-desktop viewer since the fix. (ns-a4p)
+Known limit: remote desktop viewers drop horizontal wheel events, so
+horizontal background scroll cannot be checked through one; see
+docs/recipes.md.
 
 ## Token efficiency
 
