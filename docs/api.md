@@ -192,7 +192,8 @@ windows).
   field first. `setValue` also sets text exactly, replacing the whole value.
 - `app.scroll(target, dy = 3, {dx, foreground, window})` or
   `app.scroll(target, {dy, dx, foreground, window})`. Positive `dy` scrolls
-  down, in lines. In the object form the keys other than `dy` and `dx` are
+  down, in lines (not pixels), at most 500 per axis per call; larger amounts
+  are clamped. In the object form the keys other than `dy` and `dx` are
   options, as in the third argument.
 - `app.drag(from, to)` or `app.drag([[x, y], [x, y], ...])`.
 - `app.setValue(index, value)` sets a field's value directly. Finder file
