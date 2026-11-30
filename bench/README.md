@@ -108,6 +108,14 @@ rows unless given `--transport subscription`.
 Subscription usage limits apply. A rejected rate-limit event ends the run as an
 API error.
 
+Also tried on the subscription (2026-11-30): `form-repeat` passed with its
+follow-up turns, and per-turn tokens matched Claude Code's totals exactly. A
+run stopped by `--max-turns` records `usageMismatch`: the response cut off at the
+cap is billed by Claude Code but left out of `costUsd`. The tool schemas of
+`nostrings`, `ocu`, `codex-cu`, `agent-desktop` and `peekaboo` all survive the
+conversion to zod; the check ignores what zod rewrites without changing the
+meaning (order of `required`, a one-value `enum` written as `const`).
+
 Measured 2026-11-30 on macOS 27, Claude Code 2.1.332, Agent SDK 0.3.332,
 claude-sonnet-5-5 at medium effort.
 
