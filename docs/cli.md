@@ -46,7 +46,7 @@ A failing command exits with status 1.
 | `--json` | `doctor` | Print the checks as one JSON document instead of text. |
 | `--create` | `signing` | Create the certificate `nostrings local signing` if it does not exist. |
 | `--full` | `smoke` | Also run the background click, drag, and scroll checks in TextEdit. |
-| `-n N` | `log` | Number of lines. |
+| `-n N` | `log` | Number of lines, a whole number (default 20; 0 prints none). |
 
 Notes:
 
