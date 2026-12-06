@@ -476,6 +476,9 @@ await clock.getAXState();
   schema}]`, and `phone.callAppFunction(pkg, id, params, {timeout})` runs
   one and returns the app's result document, a step with no screen at all
   (`timeout` in milliseconds, default 30000, at most 300000).
+  Numbers inside `params` may be any finite JSON number, including epoch
+  milliseconds; the app's schema decides their range. Payloads still have
+  the broker's nesting and array-length limits.
   Listing asks once per session under the `ask` approval setting (key
   `android:appfunctions`; it shows which apps are installed); a call asks
   like opening that app, and once per session on a locked phone. Both are
