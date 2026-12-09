@@ -2485,7 +2485,7 @@ test("trace: off by default; NOSTRINGS_TRACE turns it on; keep prunes old folder
       assert.ok(names.includes("2020-01-02T00-00-00-000Z-p2147483000-1") && names.includes("not-a-trace"), "keeps the newest old one and folders it did not make");
       assert.ok(names.includes("2020-01-00T00-00-00-000Z-p1-1"), "keeps a trace whose process is still running");
       process.env.NOSTRINGS_TRACE = "yes";
-      assert.throws(() => loadConfig(), /NOSTRINGS_TRACE must be 1 or 0/);
+      assert.throws(() => loadConfig(), /NOSTRINGS_TRACE must be 1, 0, true or false/);
     } finally {
       delete process.env.NOSTRINGS_TRACE;
     }

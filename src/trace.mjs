@@ -76,8 +76,8 @@ export class Trace {
     if (this.#broken) return;
     try {
       let line = JSON.stringify({ ts: new Date().toISOString(), ...record });
-      if (line.length > MAX_LINE) line = JSON.stringify({ ts: new Date().toISOString(), type: record.type, cell: record.cell, omitted: true, bytes: line.length });
-      if (!this.#budget(line.length + 1)) return;
+      if (Buffer.byteLength(line) > MAX_LINE) line = JSON.stringify({ ts: new Date().toISOString(), type: record.type, cell: record.cell, omitted: true, bytes: Buffer.byteLength(line) });
+      if (!this.#budget(Buffer.byteLength(line) + 1)) return;
       fs.appendFileSync(this.#file, `${line}\n`, { mode: 0o600 });
     } catch (error) {
       this.#broken = `nostrings warning: the run trace stopped (${error.message}).`;

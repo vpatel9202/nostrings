@@ -218,7 +218,7 @@ export function loadConfig() {
   const env = process.env.NOSTRINGS_APPROVAL;
   if (env && !CHOICES.approval.includes(env)) throw new Error(`NOSTRINGS_APPROVAL must be ask, allowlist, or allow-all (got ${JSON.stringify(env)})`);
   const traceEnv = process.env.NOSTRINGS_TRACE;
-  if (traceEnv && !["0", "1", "true", "false"].includes(traceEnv)) throw new Error(`NOSTRINGS_TRACE must be 1 or 0 (got ${JSON.stringify(traceEnv)})`);
+  if (traceEnv && !["0", "1", "true", "false"].includes(traceEnv)) throw new Error(`NOSTRINGS_TRACE must be 1, 0, true or false (got ${JSON.stringify(traceEnv)})`);
   const config = merge(DEFAULTS, user);
   if (env) config.approval = env;
   if (traceEnv && kind(config.trace) === "object") config.trace = { ...config.trace, enabled: traceEnv === "1" || traceEnv === "true" };
