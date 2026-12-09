@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Sessions no longer interleave in one app. A session's first action in an
+  app takes a lease on it (bundle id on the Mac, phone and package on
+  Android), renewed by each action; another session's action there fails
+  with `app_in_use` (retry: `safe`) naming the holder and the seconds left,
+  before anything is sent. Reads are never blocked. The lease ends
+  `leaseSeconds` (default 60, `0` turns it off) after the last action, when
+  the session resets or ends, or when its process exits. Leases are files
+  under `~/.nostrings/leases`. Unit-tested across two brokers with fake
+  backends; not yet run with two agents on a Mac or phone.
+
 - Errors say whether a retry is safe. Every coded error now carries
   `e.retry` (`safe`, `check_first`, `fix_first` or `no`) and a one-line
   `e.hint`, and an uncaught one prints `[code] retry: ... hint` under its

@@ -62,6 +62,10 @@ export const DEFAULTS = {
   log: { enabled: true, text: false },
   daemon: { idleMinutes: 60 },
   timeoutMs: 120_000,
+  // An action in an app holds it for this session until this many seconds
+  // after its last action, so another session's actions there are refused
+  // (app_in_use). 0 turns this off.
+  leaseSeconds: 60,
   // strict: on macOS, scripts run only inside the Seatbelt sandbox.
   // best-effort: run with whatever isolation this host allows, and warn.
   isolation: "strict",
@@ -111,7 +115,7 @@ const CHOICES = {
 };
 
 // Numbers with a tighter range than "0 or more".
-const RANGES = { timeoutMs: [1, MAX_TIMEOUT_MS], "screenshot.quality": [0, 100] };
+const RANGES = { timeoutMs: [1, MAX_TIMEOUT_MS], leaseSeconds: [0, 86_400], "screenshot.quality": [0, 100] };
 
 const kind = (v) => (v === null ? "null" : Array.isArray(v) ? "array" : typeof v);
 

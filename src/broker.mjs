@@ -22,10 +22,12 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import { createBackend, createDeviceBackend } from "./backends/index.mjs";
+import { ACTING as DEVICE_ACTING } from "./backends/android.mjs";
 import { loadConfig, paths, SECRET_NAME, unknownConfigKeys } from "./config.mjs";
 import { listScripts, readScript, saveScript, scriptsDir, SCRIPT_NAME } from "./scripts.mjs";
 import { LOG_LIMIT, scriptLogData } from "./api.mjs";
 import { promptOpen } from "./approval.mjs";
+import { Leases } from "./leases.mjs";
 
 const execFileAsync = promisify(execFile);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -199,8 +201,11 @@ export class Broker {
   #onExit;
 
   #openBundle;
+  #leases;
+  #pidLooked = new Set(); // pids the lease check looked up once in listApps
 
-  constructor({ runner, client = "An agent", imageMode = "inline", host, createDevice = (options) => createDeviceBackend(options), onExit, openBundle, readKeychain } = {}) {
+  constructor({ runner, client = "An agent", imageMode = "inline", host, createDevice = (options) => createDeviceBackend(options), onExit, openBundle, readKeychain, leases } = {}) {
+    this.#leases = leases ?? new Leases({ client });
     this.#readKeychain = readKeychain ?? readKeychainItem;
     this.#openBundle = openBundle ?? ((bundleId) => execFileAsync("/usr/bin/open", ["-b", bundleId], { timeout: 20_000 }));
     this.#runner = runner;
@@ -599,6 +604,7 @@ export class Broker {
 
   async #hostCall(cell, method, raw) {
     if (!HOST_METHODS.has(method)) throw coded(`Refused: ${method.slice(0, 60)} is not a method scripts may call`, "bad_request");
+    await this.#leaseHost(cell, method, raw);
     if (method === "_bringForward") return this.#bringForward(cell, raw);
     const params = await this.#hostParams(method, raw);
     // One log line per request, written when it ends, with the route the
@@ -617,6 +623,29 @@ export class Broker {
       if (entry) this.#log({ ...entry, error: typeof error?.code === "string" ? error.code : "error" });
       throw error;
     }
+  }
+
+  // An action in an app takes this session's lease on it (leases.mjs), so
+  // two sessions don't interleave input in one app. Reads, the agent cursor
+  // and system surfaces (screen, clipboard, global keys) take none. The key
+  // is the bundle id, so sessions that know the app by pid agree on it.
+  async #leaseHost(cell, method, raw) {
+    if (isRead(method) || method === "move" || method === "approveSurface" || SYSTEM_KEYS[method]) return;
+    let app;
+    if (method === "launch" || method === "open") app = typeof raw.bundleId === "string" ? raw.bundleId : undefined;
+    else if (Number.isInteger(raw.pid)) {
+      if (!this.#pidBundle.has(raw.pid) && !this.#pidLooked.has(raw.pid)) {
+        this.#pidLooked.add(raw.pid);
+        try {
+          this.#remember(await this.#host.request("listApps"));
+        } catch {
+          // fall back to the pid
+        }
+      }
+      app = this.#pidBundle.get(raw.pid) ?? `pid:${raw.pid}`;
+    }
+    if (!app) return;
+    this.#leases.acquire(`mac:${app.toLowerCase()}`, { seconds: cell.config.leaseSeconds, name: app });
   }
 
   // The helper's focus guard reports an app that took focus after an
@@ -715,6 +744,7 @@ export class Broker {
       this.#log({ app: "android:appfunctions", action: "list app functions", device: device.label, count: result?.length });
     } else if (method === "_callAppFunction") {
       if (typeof raw.package !== "string" || typeof raw.id !== "string") throw coded("Refused: callAppFunction needs a package and a function id", "bad_request");
+      await this.#leaseDevice(cell, device, method, raw);
       const entry = { app: raw.package.slice(0, 200), action: "callAppFunction", device: device.label, function: raw.id.slice(0, 200) };
       try {
         result = await device.callAppFunction(raw.package, raw.id, raw.params ?? {}, raw.timeout != null ? { timeout: raw.timeout } : {});
@@ -725,6 +755,7 @@ export class Broker {
       this.#log(entry);
     } else {
       if (!DEVICE_METHOD.test(method) || method === "hello") throw coded(`Refused: ${method.slice(0, 60)} is not a method scripts may call`, "bad_request");
+      await this.#leaseDevice(cell, device, method, raw);
       const entry = QUIET.has(method)
         ? null
         : { app: method === "notifications" ? "android:notifications" : typeof raw.pid === "string" ? raw.pid.slice(0, 200) : undefined, action: method, device: device.label, params: summarize(method, raw, cell.config.log?.text) };
@@ -737,6 +768,17 @@ export class Broker {
       if (entry) this.#log({ ...entry, ...routeOf(result) });
     }
     return { result, meta: this.#deviceMeta(serial) };
+  }
+
+  // Android: the same lease, per phone and package. Hidden screens already
+  // keep one copy of an app per phone (open_in_other_session); this covers
+  // two sessions acting on the phone's own screen.
+  async #leaseDevice(cell, device, method, raw) {
+    const pkg = method === "_callAppFunction" ? raw.package : raw.pid;
+    if ((method !== "_callAppFunction" && !DEVICE_ACTING.has(method)) || typeof pkg !== "string" || !pkg) return;
+    await device.connect?.();
+    const phone = String(device.transport ?? device.serial ?? device.label ?? "");
+    this.#leases.acquire(`android:${phone}:${pkg}`, { seconds: cell.config.leaseSeconds, name: `${pkg.slice(0, 200)} on ${device.label}` });
   }
 
   async #nostringsCall(cell, method, raw) {
@@ -792,6 +834,11 @@ export class Broker {
   }
 
   #closeBackends() {
+    try {
+      this.#leases.releaseAll();
+    } catch {
+      // best effort: a lease left behind lapses on its own
+    }
     for (const device of this.#devices.values()) {
       try {
         device.close?.();

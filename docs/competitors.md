@@ -90,7 +90,7 @@ it changes what an agent can do, and cost.
 | 4 | Errors say whether a retry is safe (done: `e.retry` and `e.hint`, docs/api.md "Errors and retries") | P2 | agent-desktop |
 | 5 | Windows backend (epic: largest cost on the list) | P2 | agent-desktop, cua, Codex, Windows-MCP, Terminator, UFO, munim |
 | 6 | Record a window to video or GIF during a script | P3 | mobile-mcp, ios-simulator-mcp, appium-mcp, native-devtools-mcp, cua |
-| 7 | Same-app leases across sessions | P3 | computer-use-mcp |
+| 7 | Same-app leases across sessions (done: `app_in_use`, `leaseSeconds`; Mac check pending) | P3 | computer-use-mcp |
 | 8 | Android device tools: install, clear data, rotate, logs | P3 | mobile-mcp, appium-mcp |
 | 9 | Run trace: one file per run with cells, reads and screenshots | P3 | Midscene, Leap, cua, appium-mcp |
 | 10 | Chromium/Electron DOM through DevTools | P3 | native-devtools-mcp, Windows-MCP, munim |

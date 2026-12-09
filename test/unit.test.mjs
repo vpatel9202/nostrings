@@ -1487,13 +1487,14 @@ test("broker: one request at a time; Escape refuses the queued ones", async () =
     const first = h.send("host", "click", { pid: 1, x: 1, y: 1 });
     const queued = [h.send("host", "click", { pid: 1, x: 2, y: 2 }), h.send("host", "listApps")];
     await new Promise((r) => setTimeout(r, 20));
-    // Only the first reached the backend; the rest wait their turn.
-    assert.equal(h.host.calls.length, 1);
+    // Only the first reached the backend (after the lease check's one
+    // listApps, which maps the pid to a bundle id); the rest wait their turn.
+    assert.deepEqual(h.host.calls.map(([m]) => m), ["listApps", "click"]);
     h.host.emit("escape");
     release();
     assert.ok((await h.reply(first)).result, "the call already in the helper finishes");
     for (const id of queued) assert.equal((await h.reply(id)).error.code, "stopped");
-    assert.equal(h.host.calls.length, 1);
+    assert.deepEqual(h.host.calls.map(([m]) => m), ["listApps", "click"]);
     const result = await h.finish();
     assert.equal(result.ok, false);
     assert.match(result.content.at(-1).text, /Escape/);
@@ -2455,4 +2456,118 @@ test("errors: a code named like an Object.prototype key does not throw", async (
     assert.equal(withRetry(Object.assign(new Error("x"), { code })).retry, "check_first");
     assert.match(retryLine(Object.assign(new Error("x"), { code })), /retry: check_first/);
   }
+});
+
+test("leases: one session acts in an app at a time; the lease lapses, dies with its process, and is released", async () => {
+  const fsm = await import("node:fs");
+  const pathm = await import("node:path");
+  const { Leases } = await import("../src/leases.mjs");
+  await withHome("nostrings-leases-", async (home) => {
+    let now = 1_000_000;
+    const alive = new Set([process.pid]);
+    const opts = { dir: pathm.join(home, "leases"), now: () => now, alive: (pid) => alive.has(pid) };
+    const a = new Leases({ client: "Agent A", ...opts });
+    const b = new Leases({ client: "Agent B", ...opts });
+    a.acquire("mac:com.apple.calculator", { seconds: 60, name: "com.apple.Calculator" });
+    a.acquire("mac:com.apple.calculator", { seconds: 60 }); // renewing is fine
+    const refused = (() => {
+      try {
+        b.acquire("mac:com.apple.calculator", { seconds: 60, name: "com.apple.Calculator" });
+      } catch (error) {
+        return error;
+      }
+    })();
+    assert.equal(refused?.code, "app_in_use");
+    assert.match(refused.message, /Agent A, process \d+\) is acting in com\.apple\.Calculator/);
+    assert.match(refused.message, /60 s from now/);
+    assert.match(refused.message, /Nothing was sent/);
+    assert.equal(refused.retryAfterMs, 60_000);
+    // Another app is free.
+    b.acquire("mac:com.apple.textedit", { seconds: 60 });
+    // Each action renews: 50 s later A acts again, so at 100 s B is still refused.
+    now += 50_000;
+    a.acquire("mac:com.apple.calculator", { seconds: 60 });
+    now += 50_000;
+    assert.throws(() => b.acquire("mac:com.apple.calculator", { seconds: 60 }), { code: "app_in_use", message: /10 s from now/ });
+    // 60 s after A's last action, B takes it, and then A is refused.
+    now += 10_001;
+    b.acquire("mac:com.apple.calculator", { seconds: 60 });
+    now += 2000;
+    assert.throws(() => a.acquire("mac:com.apple.calculator", { seconds: 60 }), { code: "app_in_use", message: /Agent B/ });
+    // Released on reset or close: A can act at once.
+    b.releaseAll();
+    assert.deepEqual(b.held(), []);
+    a.acquire("mac:com.apple.calculator", { seconds: 60 });
+    // A holder whose process is gone holds nothing.
+    alive.delete(process.pid);
+    now += 2000;
+    b.acquire("mac:com.apple.calculator", { seconds: 60 });
+    alive.add(process.pid);
+    // seconds 0: leases off, nothing written or checked.
+    const c = new Leases({ client: "Agent C", ...opts });
+    c.acquire("mac:com.apple.calculator", { seconds: 0 });
+    assert.deepEqual(c.held(), []);
+    // A torn or junk lease file counts as free.
+    const files = fsm.readdirSync(opts.dir);
+    for (const f of files) fsm.writeFileSync(pathm.join(opts.dir, f), "{not json");
+    c.acquire("mac:com.apple.calculator", { seconds: 60 });
+    assert.ok(fsm.readdirSync(opts.dir).every((f) => f.endsWith(".json")), "no temp files left behind");
+    const mode = fsm.statSync(pathm.join(opts.dir, fsm.readdirSync(opts.dir)[0])).mode & 0o777;
+    assert.equal(mode, 0o600);
+  });
+});
+
+test("broker: a second session's actions in a held app fail with app_in_use; reads pass; reset frees it", async () => {
+  await withHome("nostrings-lease-broker-", async () => {
+    const apps = () => [{ name: "Calculator", bundleId: "com.apple.Calculator", pid: 501, running: true }];
+    const ok = () => ({ route: "fake" });
+    const handlers = { listApps: apps, click: ok, type: ok, axTree: () => ({ nodes: [] }), keys: ok };
+    const deviceCalls = [];
+    const { EventEmitter } = await import("node:events");
+    const makeDevice = () =>
+      Object.assign(new EventEmitter(), {
+        label: "Phone",
+        transport: "emulator-5554",
+        info: null,
+        async request(m) {
+          deviceCalls.push(m);
+          return {};
+        },
+        close() {},
+      });
+    const one = await brokerHarness({ handlers, createDevice: makeDevice });
+    const two = await brokerHarness({ handlers, createDevice: makeDevice });
+    assert.ok((await one.call("host", "click", { pid: 501, x: 1, y: 1 })).result);
+    const refused = await two.call("host", "type", { pid: 501, text: "x" });
+    assert.equal(refused.error.code, "app_in_use");
+    assert.match(refused.error.message, /another nostrings session \(unit, process \d+\) is acting in com\.apple\.Calculator/);
+    assert.ok(!two.host.calls.some(([m]) => m === "type"), "nothing was sent");
+    // Reads are never blocked.
+    assert.ok((await two.call("host", "axTree", { pid: 501 })).result);
+    // The holder keeps acting.
+    assert.ok((await one.call("host", "keys", { pid: 501, keys: "Return" })).result);
+    // Android: per phone and package, actions only.
+    assert.ok((await one.call("device", "click", { pid: "com.example.app", x: 1, y: 1 })).result);
+    assert.equal((await two.call("device", "type", { pid: "com.example.app", text: "x" })).error.code, "app_in_use");
+    assert.ok((await two.call("device", "click", { pid: "com.example.other", x: 1, y: 1 })).result);
+    assert.equal(deviceCalls.filter((m) => m === "type").length, 0);
+    // Ending the first session releases its leases at once.
+    await one.finish();
+    assert.ok((await two.call("host", "type", { pid: 501, text: "x" })).result);
+    assert.ok((await two.call("device", "type", { pid: "com.example.app", text: "x" })).result);
+    await two.finish();
+  });
+});
+
+test("config: leaseSeconds defaults to 60 and must be 0 to 86400", async () => {
+  const fsm = await import("node:fs");
+  const pathm = await import("node:path");
+  const { loadConfig } = await import("../src/config.mjs");
+  await withHome("nostrings-lease-config-", async (home) => {
+    assert.equal(loadConfig().leaseSeconds, 60);
+    fsm.writeFileSync(pathm.join(home, "config.json"), JSON.stringify({ leaseSeconds: 0 }));
+    assert.equal(loadConfig().leaseSeconds, 0);
+    fsm.writeFileSync(pathm.join(home, "config.json"), JSON.stringify({ leaseSeconds: 100000 }));
+    assert.throws(() => loadConfig(), /leaseSeconds must be a number from 0 to 86400/);
+  });
 });
