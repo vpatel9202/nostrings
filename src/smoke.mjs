@@ -348,8 +348,8 @@ JSON.stringify({ got, back: Boolean(await fx.find({ role: "button", label: "Tap 
 await fx.click((await fx.find({ role: "button", label: "Web screen" })).index);
 let heading, link, greet, failedTree;
 try {
-await sleep(1000);
-heading = (await fx.find({ role: "heading" }))?.label;
+// A cold WebView on a slow emulator can take several seconds to draw.
+heading = (await fx.expect({ role: "heading" }, { timeout: 10000 }).catch(() => null))?.label;
 await fx.click((await fx.find({ role: "link" })).index);
 // The output line, by its text: older WebViews expose no HTML ids.
 const out = async () => (await fx.find({ role: "text", label: /^(nothing yet|link tapped|hello)/ }))?.label;
@@ -433,13 +433,18 @@ JSON.stringify({ code });`);
       const after = await watch();
       step("the phone's screen kept focus", after.focus === before.focus, `top focused display ${before.focus} -> ${after.focus}`);
       // An emulator's screen holds still; a phone's can change under the user.
-      if (emulator) step("the phone's screen did not change", after.hash != null && after.hash === before.hash, `display 0 changed ${changedBox(before, after)}`);
       if (after.hash !== before.hash && before.raw && after.raw) {
         dump("display0-before.raw", before.raw);
         dump("display0-after.raw", after.raw);
       }
+      if (emulator) step("the phone's screen did not change", after.hash != null && after.hash === before.hash, `display 0 changed ${changedBox(before, after)}`);
       else process.stdout.write(`info  the phone's screen ${after.hash === before.hash ? "did not change" : "changed (the user, a notification, or nostrings)"}\n`);
     }
+
+    // The checks below use the phone's own screen. Leave the About page for
+    // the home screen: Settings is ask-first, and a phone-screen action that
+    // finds its window under the point asks for approval.
+    if (emulator) await adb(["-s", transport, "shell", "input", "keyevent", "KEYCODE_HOME"]).catch(() => {});
 
     await mcp.request("tools/call", { name: "js_reset", arguments: {} });
     const after = await mcp.js("typeof fx");

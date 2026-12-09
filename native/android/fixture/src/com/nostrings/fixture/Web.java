@@ -4,7 +4,9 @@ package com.nostrings.fixture;
 
 import android.app.Activity;
 import android.os.Bundle;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebView;
+import android.webkit.WebViewClient;
 
 public class Web extends Activity {
     private static final String PAGE = "<!doctype html><html><head><meta name=viewport content='width=device-width'>"
@@ -21,6 +23,15 @@ public class Web extends Activity {
         super.onCreate(state);
         WebView web = new WebView(this);
         web.getSettings().setJavaScriptEnabled(true);
+        // A CI emulator short of memory can kill the page's renderer, which
+        // by default takes the whole app down; draw the page again instead.
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                recreate();
+                return true;
+            }
+        });
         web.loadDataWithBaseURL("https://fixture.invalid/", PAGE, "text/html", "utf-8", null);
         setContentView(web);
     }
