@@ -197,6 +197,17 @@ JSON.stringify({ afterClick, afterDrag, before, afterScroll, route: te.lastRoute
 // run and removed after it unless `keep`. Failure details print only the
 // fixture's own labels and error codes, never other screen content.
 // Where two display-0 captures differ, as "in [x0,y0]-[x1,y1] (n px)".
+// For CI: when NOSTRINGS_SMOKE_DUMP names a folder, a failing check leaves
+// what it saw there (a tree, a raw screencap of an emulator's screen).
+function dump(name, data) {
+  const dir = process.env.NOSTRINGS_SMOKE_DUMP;
+  if (!dir) return;
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, `${process.pid}-${name}`), data);
+  } catch {}
+}
+
 function changedBox(a, b) {
   if (!a.body || !b.body || a.body.length !== b.body.length) return "";
   let x0 = Infinity, y0 = Infinity, x1 = -1, y1 = -1, n = 0;
@@ -238,7 +249,8 @@ export async function runAndroidSmoke({ serial, keep = false } = {}) {
   }
   // The user's screen, watched from outside nostrings: which display has top
   // focus, and a hash of display 0 without its status and navigation bars.
-  // Only the hash is kept, never the image.
+  // Only the hash is kept, never the image (on an emulator, a failing check
+  // may write it to $NOSTRINGS_SMOKE_DUMP).
   const emulator = transport.startsWith("emulator-");
   const watch = async () => {
     const focus = (await adb(["-s", transport, "shell", "dumpsys", "window"]).catch(() => "")).match(/mTopFocusedDisplayId=(-?\d+)/)?.[1] ?? null;
@@ -250,20 +262,28 @@ export async function runAndroidSmoke({ serial, keep = false } = {}) {
       const crypto = await import("node:crypto");
       const body = raw.subarray(header + Math.floor(h * 0.08) * w * 4, header + Math.floor(h * 0.92) * w * 4);
       hash = crypto.createHash("sha1").update(body).digest("hex");
-      return { focus, hash, body, w, top: Math.floor(h * 0.08) };
+      return { focus, hash, body, w, top: Math.floor(h * 0.08), raw };
     } catch {}
     return { focus, hash };
   };
   // An emulator's home screen updates its app suggestions after any launch,
-  // hidden or not; a static Files screen shows only what nostrings changes.
+  // hidden or not, so display 0 shows a screen that holds still: the "About"
+  // settings page, as the two-session smoke uses. (Files was used before, but
+  // its empty state draws late and animates, and failed this check on CI
+  // emulators. Settings is started with `am`, not nostrings, so no approval
+  // dialog is involved.) Then wait until two captures 2 s apart agree, so a
+  // slow first draw is not read as nostrings' doing.
   if (emulator) {
     await adb(["-s", transport, "shell", "input", "keyevent", "KEYCODE_WAKEUP"]).catch(() => {});
     await adb(["-s", transport, "shell", "wm", "dismiss-keyguard"]).catch(() => {});
-    // (Not Settings: it is an ask-first app, and a stray inspect of it would
-    // raise an approval dialog on the Mac.)
-    const files = (await adb(["-s", transport, "shell", "cmd", "package", "resolve-activity", "--brief", "-c", "android.intent.category.LAUNCHER", "-a", "android.intent.action.MAIN", "com.google.android.documentsui"]).catch(() => "")).trim().split("\n").at(-1);
-    if (files && files.includes("/")) await adb(["-s", transport, "shell", "am", "start", "-W", "-n", files]).catch(() => {});
-    await new Promise((r) => setTimeout(r, 1500));
+    await adb(["-s", transport, "shell", "am", "start", "-W", "-a", "android.settings.DEVICE_INFO_SETTINGS"]).catch(() => {});
+    let last = null;
+    for (let i = 0; i < 15; i++) {
+      await new Promise((r) => setTimeout(r, 2000));
+      const now = (await watch()).hash;
+      if (now && now === last) break;
+      last = now;
+    }
   }
   const before = await watch();
   // The fixture is ours: skip its dialog. Ask-first apps and a locked phone still ask.
@@ -328,10 +348,11 @@ JSON.stringify({ got, back: Boolean(await fx.find({ role: "button", label: "Tap 
 
     const web = await run(`
 await fx.click((await fx.find({ role: "button", label: "Web screen" })).index);
-let heading, link, greet;
+let heading, link, greet, failedTree;
 try {
-await sleep(1000);
-heading = (await fx.find({ role: "heading" }))?.label;
+// A cold WebView on a slow emulator can take several seconds to draw.
+heading = (await fx.expect({ role: "heading" }, { timeout: 20000 }).catch(() => null))?.label;
+if (!heading) failedTree = await tree().catch(() => null);
 await fx.click((await fx.find({ role: "link" })).index);
 // The output line, by its text: older WebViews expose no HTML ids.
 const out = async () => (await fx.find({ role: "text", label: /^(nothing yet|link tapped|hello)/ }))?.label;
@@ -342,13 +363,15 @@ await fx.click((await fx.find({ role: "button", label: "Greet" })).index);
 greet = await out();
 } catch (e) {
   greet = "error: " + e.message.split("\\n")[0];
+  failedTree = await tree().catch(() => null);
 } finally {
   // Back to the main screen even after a failure, so later steps still run.
   await fx.pressKey("Back");
   await sleep(400);
   if (/window "keyboard/.test(await tree())) await fx.pressKey("Back");
 }
-JSON.stringify({ heading, link, greet, back: Boolean(await fx.find({ role: "button", label: "Tap me" })) });`);
+JSON.stringify({ heading, link, greet, failedTree, back: Boolean(await fx.find({ role: "button", label: "Tap me" })) });`);
+    if (web.failedTree) dump("web-failure-tree.txt", web.failedTree);
     step("web content reads (heading, link)", web.heading === "Web fixture", web.error ?? `heading ${web.heading}`);
     step("web link, typing and button work", web.link === "link tapped" && web.greet === "hello nostrings é 😀 日本" && web.back === true, web.error ?? `${web.link} / ${web.greet} / back ${web.back}`);
 
@@ -380,7 +403,15 @@ const t = await tree();
 JSON.stringify({ row0: /button "Row 0"/.test(t), first: t.match(/button "(Row \\d+)"/)?.[1] });`);
     step("scroll moves the list", scrolled.row0 === false, scrolled.error ?? `first row ${scrolled.first}`);
     const listLine = await run(`JSON.stringify({ line: (await tree()).match(/^\\s*\\d+ list[^\\n]*/m)?.[0]?.trim() })`);
-    step("the list's line counts all 200 rows, not only those on screen", /\(200 rows\b/.test(listLine.line ?? ""), listLine.error ?? listLine.line);
+    // Android 14 to 16 ListView reports its count as -1 on purpose (AOSP
+    // change "Use -1 for ListView CollectionInfo"), so there is nothing to
+    // show; a count that is there must be right.
+    const sdk = Number((await adb(["-s", transport, "shell", "getprop", "ro.build.version.sdk"]).catch(() => "")).trim());
+    if (sdk >= 34 && sdk <= 36 && !/\(\d+ rows?\b/.test(listLine.line ?? "")) {
+      process.stdout.write(`info  the list's line has no row count (API ${sdk}'s ListView reports none): ${listLine.line}\n`);
+    } else {
+      step("the list's line counts all 200 rows, not only those on screen", /\(200 rows\b/.test(listLine.line ?? ""), listLine.error ?? listLine.line);
+    }
 
     const shot = await run(`
 const img = await fx.getScreenshot({ format: "png" });
@@ -405,9 +436,18 @@ JSON.stringify({ code });`);
       const after = await watch();
       step("the phone's screen kept focus", after.focus === before.focus, `top focused display ${before.focus} -> ${after.focus}`);
       // An emulator's screen holds still; a phone's can change under the user.
+      if (emulator && after.hash !== before.hash && before.raw && after.raw) {
+        dump("display0-before.raw", before.raw);
+        dump("display0-after.raw", after.raw);
+      }
       if (emulator) step("the phone's screen did not change", after.hash != null && after.hash === before.hash, `display 0 changed ${changedBox(before, after)}`);
       else process.stdout.write(`info  the phone's screen ${after.hash === before.hash ? "did not change" : "changed (the user, a notification, or nostrings)"}\n`);
     }
+
+    // The checks below use the phone's own screen. Leave the About page for
+    // the home screen: Settings is ask-first, and a phone-screen action that
+    // finds its window under the point asks for approval.
+    if (emulator) await adb(["-s", transport, "shell", "input", "keyevent", "KEYCODE_HOME"]).catch(() => {});
 
     await mcp.request("tools/call", { name: "js_reset", arguments: {} });
     const after = await mcp.js("typeof fx");

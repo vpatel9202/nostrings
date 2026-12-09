@@ -89,11 +89,12 @@ await calc.getAXState();
   `12 table "Files" (200 rows, 3 columns)`, as the app reports it: macOS
   for tables, outlines and grids (`AXRowCount`, else the length of `AXRows`;
   columns may include hidden ones), Android for lists that carry collection
-  info. A count can still miss rows an app has not loaded (a virtualized web
+  info (a ListView on Android 14 to 16 reports -1, so its line has no count;
+  API 37 reports it). A count can still miss rows an app has not loaded (a virtualized web
   table, a lazy list), and some lists report no row count, so the line
   shows only `(1 column)`. A row added or removed changes the line, so it
-  shows in the next diff. Not yet run on a Mac or emulator: unit-tested
-  only.
+  shows in the next diff. Android run on CI emulators (API 34 to 37);
+  macOS not yet run on a Mac: unit-tested only.
   Quoted text is a JSON string: a line break in a value shows as `\n`, and
   runs of spaces and tabs become one space. Indices are stable for the life of the session, so a diff means what it says.
 - `app.getScreenshot({window, format, quality, emit})` returns

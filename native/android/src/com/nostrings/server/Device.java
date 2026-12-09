@@ -1277,9 +1277,17 @@ final class Device {
                 String now = field.getText() == null ? "" : field.getText().toString();
                 if (now.equals(expected)) return Input.ok("set-text");
                 if (now.equals(before)) {
-                    // Web nodes stay stale after refresh(); look again fresh.
-                    clearAccessibilityCache();
-                    if (editableHolding(d, expected)) return Input.ok("set-text");
+                    // A WebView applies set-text asynchronously, and its nodes
+                    // stay stale after refresh(): look again, fresh, for up to
+                    // 1 s (a slow emulator took over 60 ms) before falling
+                    // back to keys, which would type the text a second time
+                    // if it lands late.
+                    for (int i = 0; i < 10; i++) {
+                        clearAccessibilityCache();
+                        if (editableHolding(d, expected)) return Input.ok("set-text");
+                        if (i == 9 || (!Tree.isWeb(field) && i >= 1)) break;
+                        sleep(100);
+                    }
                 }
                 if (now.equals(before)) {
                     // The field ignored it: fall through to key events.
@@ -1290,7 +1298,10 @@ final class Device {
             }
         }
         if (input.typeKeys(text)) return Input.ok("keys");
-        throw new Server.Coded("bad_key", "This text has characters with no key on the virtual keyboard, and no focused field took it directly");
+        String why = field == null ? "no field on this screen has input focus"
+                : !field.isEditable() ? "the focused element is not an editable field"
+                : "the focused field did not take the text directly";
+        throw new Server.Coded("bad_key", "This text has characters with no key on the virtual keyboard, and " + why);
     }
 
     // ---- screenshots

@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Android: typing into a web page field no longer falls back to key events
+  when the WebView applies the text late. Non-ASCII text failed with "no key
+  on the virtual keyboard"; for ASCII text the same race would type it twice
+  (not observed). The server
+  now re-checks the field for up to 1 s. When typing does fail, the error
+  says why (no focused field, not editable, or the field did not take the
+  text). Found and verified on CI emulators, API 34 to 37.
+- `smoke --android` passes on API 34, 35 and 37 CI emulators (bead
+  ns-0bq.6): display 0 is parked on a screen that holds still, the web page
+  gets time to draw, and ListView's missing row count on API 34 to 36 is
+  reported, not failed. The emulator workflow now runs API 37 and runs on
+  pull requests that touch Android code. Details in docs/testing.md.
 - Sessions no longer interleave in one app. A session's first action in an
   app takes a lease on it (bundle id on the Mac; phone and package for
   apps on an Android phone's own screen), renewed by each action; another
