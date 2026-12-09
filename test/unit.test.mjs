@@ -1895,7 +1895,11 @@ test("config: bad choices and types throw, naming the key and its allowed values
     write({ ax: { maxNodes: "800" } });
     assert.throws(() => loadConfig(), /ax\.maxNodes must be a number/);
     write({ timeoutMs: 0, screenshot: { quality: 900 }, settleMs: -5, allow: [1, null] });
-    assert.throws(() => loadConfig(), (e) => /timeoutMs must be a whole number from 1/.test(e.message) && /screenshot\.quality must be a whole number from 0 to 100/.test(e.message) && /settleMs must be a number 0 or more/.test(e.message) && /allow must be a list of app names/.test(e.message));
+    assert.throws(() => loadConfig(), (e) => /timeoutMs must be a whole number from 1/.test(e.message) && /screenshot\.quality must be a number from 0 to 100/.test(e.message) && /settleMs must be a number 0 or more/.test(e.message) && /allow must be a list of app names/.test(e.message));
+    write({ screenshot: { quality: 80.5 }, timeoutMs: 5000 });
+    assert.equal(loadConfig().screenshot.quality, 80.5);
+    write({ timeoutMs: -5 });
+    assert.throws(() => loadConfig(), (e) => !e.message.includes("\n") && /timeoutMs must be a whole number from 1/.test(e.message));
     write({ androidSettleMs: -1 });
     assert.throws(() => loadConfig(), /androidSettleMs must be a number 0 or more/);
     write([]);

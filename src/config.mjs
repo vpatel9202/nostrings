@@ -148,10 +148,10 @@ function configErrors(config) {
       for (const key of Object.keys(base)) check(value[key], base[key], `${name}.${key}`);
       return;
     }
-    if (want === "number" && !(Number.isFinite(value) && value >= 0)) errors.push(`${name} must be a number 0 or more (got ${JSON.stringify(value)})`);
-    if (want === "array" && !value.every((e) => typeof e === "string")) errors.push(`${name} must be a list of app names or bundle ids (strings)`);
     const range = RANGES[name];
-    if (range && !(Number.isInteger(value) && value >= range[0] && value <= range[1])) errors.push(`${name} must be a whole number from ${range[0]} to ${range[1]} (got ${JSON.stringify(value)})`);
+    if (want === "number" && !range && !(Number.isFinite(value) && value >= 0)) errors.push(`${name} must be a number 0 or more (got ${JSON.stringify(value)})`);
+    if (want === "array" && !value.every((e) => typeof e === "string")) errors.push(`${name} must be a list of app names or bundle ids (strings)`);
+    if (range && !((name === "timeoutMs" ? Number.isInteger(value) : Number.isFinite(value)) && value >= range[0] && value <= range[1])) errors.push(`${name} must be a ${name === "timeoutMs" ? "whole " : ""}number from ${range[0]} to ${range[1]} (got ${JSON.stringify(value)})`);
     const choices = CHOICES[name];
     if (choices && !choices.includes(value)) errors.push(`${name} must be ${choices.slice(0, -1).join(", ")}${choices.length > 2 ? "," : ""} or ${choices.at(-1)} (got ${JSON.stringify(value)})`);
   };
