@@ -29,6 +29,7 @@ export const RETRY = Object.freeze({
 
   // Nothing happened; repeat after a wait
   not_visible: ["safe", "The app or element is not on screen (starting, closed, or scrolled away). Wait, app.activate() or scroll, then retry."],
+  app_in_use: ["safe", "Another nostrings session is acting in this app; nothing was sent. Retry after the seconds in the message, or work in another app."],
   busy: ["safe", "An approval dialog is open or too many requests are queued. Retry once it clears."],
   activate_failed: ["safe", "Bringing an app forward twice does no harm. If it keeps failing, a modal dialog or another Space may be in the way."],
   background_unavailable: ["safe", "nostrings falls back to foreground input by itself."],

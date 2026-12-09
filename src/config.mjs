@@ -65,6 +65,10 @@ export const DEFAULTS = {
   trace: { enabled: false, keep: 20 },
   daemon: { idleMinutes: 60 },
   timeoutMs: 120_000,
+  // An action in an app holds it for this session until this many seconds
+  // after its last action, so another session's actions there are refused
+  // (app_in_use). 0 turns this off.
+  leaseSeconds: 60,
   // strict: on macOS, scripts run only inside the Seatbelt sandbox.
   // best-effort: run with whatever isolation this host allows, and warn.
   isolation: "strict",
@@ -114,7 +118,7 @@ const CHOICES = {
 };
 
 // Numbers with a tighter range than "0 or more".
-const RANGES = { timeoutMs: [1, MAX_TIMEOUT_MS], "screenshot.quality": [0, 100], "trace.keep": [0, 100_000] };
+const RANGES = { timeoutMs: [1, MAX_TIMEOUT_MS], leaseSeconds: [0, 86_400], "screenshot.quality": [0, 100], "trace.keep": [0, 100_000] };
 
 const kind = (v) => (v === null ? "null" : Array.isArray(v) ? "array" : typeof v);
 
@@ -158,7 +162,8 @@ function configErrors(config) {
     const range = RANGES[name];
     if (want === "number" && !range && !(Number.isFinite(value) && value >= 0)) errors.push(`${name} must be a number 0 or more (got ${JSON.stringify(value)})`);
     if (want === "array" && !value.every((e) => typeof e === "string")) errors.push(`${name} must be a list of app names or bundle ids (strings)`);
-    if (range && !((name === "timeoutMs" ? Number.isInteger(value) : Number.isFinite(value)) && value >= range[0] && value <= range[1])) errors.push(`${name} must be a ${name === "timeoutMs" ? "whole " : ""}number from ${range[0]} to ${range[1]} (got ${JSON.stringify(value)})`);
+    const whole = name === "timeoutMs" || name === "leaseSeconds";
+    if (range && !((whole ? Number.isInteger(value) : Number.isFinite(value)) && value >= range[0] && value <= range[1])) errors.push(`${name} must be a ${whole ? "whole " : ""}number from ${range[0]} to ${range[1]} (got ${JSON.stringify(value)})`);
     const choices = CHOICES[name];
     if (choices && !choices.includes(value)) errors.push(`${name} must be ${choices.slice(0, -1).join(", ")}${choices.length > 2 ? "," : ""} or ${choices.at(-1)} (got ${JSON.stringify(value)})`);
   };

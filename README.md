@@ -214,7 +214,7 @@ checked 2026-11-03:
 | Your phone | No | Android over adb (experimental) |
 | Who can use it | Pro, Max, or Ultra through claude.ai; not Team, Enterprise, Bedrock, Google Cloud, or Foundry | Anyone; it never talks to a model or an account |
 | Scripted runs | Not in `-p` mode | Saved scripts run with no model; the benchmark drove it unattended; `claude -p` with the nostrings MCP tool works (tested 2026-11-24) |
-| Sessions | One at a time, enforced by a lock file | No global lock; named sessions run side by side |
+| Sessions | One at a time, enforced by a lock file | Named sessions run side by side; one session acts in an app at a time (an advisory lease), so two agents don't interleave input in one app |
 | Remembering approvals | This session only | Allow for This Session or Always Allow |
 | Browsers | View-only | Full control once you approve the browser, which is more power and more risk |
 
