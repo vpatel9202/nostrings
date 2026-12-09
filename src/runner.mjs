@@ -14,6 +14,7 @@ import vm from "node:vm";
 import { createApi } from "./api.mjs";
 import { createCellContext } from "./realm.mjs";
 import { SCRIPT_NAME, wrapScript } from "./scripts.mjs";
+import { retryLine, withRetry } from "./errors.mjs";
 
 // Anything a dependency prints must not corrupt the protocol on stdout.
 const protocolOut = process.stdout.write.bind(process.stdout);
@@ -88,7 +89,7 @@ function onReply(message) {
     const { message: text, code } = message.error;
     const error = code === "stopped" ? new StoppedError(text) : new Error(text);
     if (code) error.code = code;
-    waiter.reject(error);
+    waiter.reject(withRetry(error));
     return;
   }
   const result = message.result;
@@ -296,7 +297,8 @@ async function runCell(message) {
           ? error.message
           : `${error.name}: ${error.message}`
         : `Thrown: ${show(error)}`;
-    pushText(text);
+    const retry = error instanceof Error && error.name !== "Stopped" ? retryLine(error) : "";
+    pushText(retry ? `${text}\n${retry}` : text);
     send({ op: "done", id: message.id, ok: false, content });
   } finally {
     running = false;

@@ -35,7 +35,13 @@ The loop:
    "OK"}); await app.click(ok.index)`. `app.text(i)` gives a field's full text, and `app.scrollTo(query)` scrolls a
    list until the element shows. Check steps in the same call with
    `await app.expect({label: "Saved"})`; it stops the call and shows the
-   window if the check fails.
+   window if the check fails. A line `(no visible change: ...)` after a click
+   or typing means the window reads as it did before: the input may not have
+   landed. Read and retry another way (another element, `{foreground: true}`)
+   instead of moving on.
+   A coded error ends with `[code] retry: ...`: `check_first` means the action may
+   have happened, so read before repeating it; `fix_first` means nothing
+   happened and the hint says what to change; `no` means ask the user.
 4. When the tree is empty or nearly so (a read shows one or two elements:
    remote desktops, virtual machines, canvases, games), the screen is drawn, not
    described. Use `app.ocr()`: text lines with `@x,y wxh` frames you can click
@@ -100,6 +106,11 @@ not move. If an action fails in the background, retry it once in the
 background with `{window: <title>}` before passing `{foreground: true}`. Use
 foreground only for the step that needs it, not every action after it: the
 app stays frontmost and the user's app switch then trips "Stopped:".
+
+Passwords and tokens: never ask the user to paste one to you. Click the password
+field, then `app.typeSecret(name)` with a name the user set up under `secrets` in
+`~/.nostrings/config.json`; the value never reaches you. If none fits, ask the user
+to add one (SECURITY.md#secrets).
 
 To rename a file in Finder: click the item, `pressKey("Return")`,
 `pressKey("super+a")` (the field selects only the base name, and `ctrl+a`

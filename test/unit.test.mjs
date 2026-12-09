@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
-import { App, choosePathTiming, filePanel, findWindow, pickWindow } from "../src/api.mjs";
+import { App, choosePathTiming, effectFingerprint, filePanel, findWindow, pickWindow } from "../src/api.mjs";
 import { diffTrees, formatTree, nodeRecord } from "../src/axformat.mjs";
 import { toImage, toScreen, viewFor } from "../src/geometry.mjs";
 import { parseChord, parseKeys } from "../src/keys.mjs";
@@ -1444,14 +1444,14 @@ test("broker: forged runner messages are refused and approval text is the host's
 
 // A Broker on a fake runner, with a cell running. `call` sends a request and
 // resolves with its reply.
-async function brokerHarness({ handlers = {}, openBundle, createDevice } = {}) {
+async function brokerHarness({ handlers = {}, openBundle, createDevice, readKeychain } = {}) {
   const { EventEmitter } = await import("node:events");
   const { Broker } = await import("../src/broker.mjs");
   const sent = [];
   const child = Object.assign(new EventEmitter(), { stdin: { write: (line) => sent.push(JSON.parse(line)) }, kill() {} });
   const lines = new EventEmitter();
   const host = await fakeHost(handlers);
-  const broker = new Broker({ runner: { child, lines, isolation: { warnings: [] }, stderr: () => "" }, client: "unit", host, openBundle, ...(createDevice ? { createDevice } : {}) });
+  const broker = new Broker({ runner: { child, lines, isolation: { warnings: [] }, stderr: () => "" }, client: "unit", host, openBundle, readKeychain, ...(createDevice ? { createDevice } : {}) });
   const done = broker.eval("1");
   await new Promise((r) => setTimeout(r, 0));
   const evalMsg = sent.find((m) => m.op === "eval");
@@ -1887,4 +1887,572 @@ test("a locked Mac: the helper's locked error reaches the script unchanged, not 
   assert.ok(!asked.includes("otherSpaceWindows"), "a locked Mac is not reported as another Space");
   locked = false;
   assert.match(await app.getAXState({ emit: false }), /Calculator/);
+});
+
+test("config: bad choices and types throw, naming the key and its allowed values", async () => {
+  const fsm = await import("node:fs");
+  const pathm = await import("node:path");
+  const { loadConfig, DEFAULTS } = await import("../src/config.mjs");
+  await withHome("nostrings-config-", async (home) => {
+    const write = (c) => fsm.writeFileSync(pathm.join(home, "config.json"), JSON.stringify(c));
+    write({});
+    assert.equal(loadConfig().ax.outlineAbove, 250);
+    assert.equal(DEFAULTS.ax.outlineAbove, 250);
+    write({ input: "foreground", screenshot: { format: "jpeg" }, androidScreen: "phone", androidSettleMs: 200 });
+    assert.equal(loadConfig().screenshot.format, "jpeg");
+    write({ input: "fg" });
+    assert.throws(() => loadConfig(), /input must be background or foreground \(got "fg"\)/);
+    write({ input: "Foreground" });
+    assert.throws(() => loadConfig(), /input must be background or foreground/);
+    write({ screenshot: { format: "jpg" } });
+    assert.throws(() => loadConfig(), /screenshot\.format must be png or jpeg \(got "jpg"\)/);
+    write({ androidScreen: "Phone" });
+    assert.throws(() => loadConfig(), /androidScreen must be hidden or phone/);
+    write({ approval: "allowall" });
+    assert.throws(() => loadConfig(), /approval must be ask, allowlist, or allow-all/);
+    write({ cursor: "false", allow: "Safari", screenshot: "jpeg" });
+    assert.throws(() => loadConfig(), (e) => /cursor must be a boolean/.test(e.message) && /allow must be a list/.test(e.message) && /screenshot must be an object/.test(e.message));
+    write({ ax: { maxNodes: "800" } });
+    assert.throws(() => loadConfig(), /ax\.maxNodes must be a number/);
+    write({ timeoutMs: 0, screenshot: { quality: 900 }, settleMs: -5, allow: [1, null] });
+    assert.throws(() => loadConfig(), (e) => /timeoutMs must be a whole number from 1/.test(e.message) && /screenshot\.quality must be a number from 0 to 100/.test(e.message) && /settleMs must be a number 0 or more/.test(e.message) && /allow must be a list of app names/.test(e.message));
+    write({ screenshot: { quality: 80.5 }, timeoutMs: 5000 });
+    assert.equal(loadConfig().screenshot.quality, 80.5);
+    write({ timeoutMs: -5 });
+    assert.throws(() => loadConfig(), (e) => !e.message.includes("\n") && /timeoutMs must be a whole number from 1/.test(e.message));
+    write({ androidSettleMs: -1 });
+    assert.throws(() => loadConfig(), /androidSettleMs must be a number 0 or more/);
+    write([]);
+    assert.throws(() => loadConfig(), /must hold a JSON object/);
+    write({});
+    process.env.NOSTRINGS_APPROVAL = "yes";
+    try {
+      assert.throws(() => loadConfig(), /NOSTRINGS_APPROVAL must be/);
+    } finally {
+      delete process.env.NOSTRINGS_APPROVAL;
+    }
+  });
+});
+
+test("config: unknown keys are listed with a did-you-mean hint, not errors", async () => {
+  const { unknownConfigKeys } = await import("../src/config.mjs");
+  assert.deepEqual(unknownConfigKeys({ approval: "ask", ax: { maxNodes: 9 } }), []);
+  assert.deepEqual(unknownConfigKeys({ androidScreen: "phone", androidSettleMs: 1 }), []);
+  assert.deepEqual(
+    unknownConfigKeys({ Input: "foreground", setleMs: 1, ax: { maxnodes: 9, outlineAbov: 1 }, screenshot: { fromat: "png" }, foo: 1, log: { txt: true } }),
+    ["Input (did you mean input?)", "setleMs (did you mean settleMs?)", "ax.maxnodes (did you mean ax.maxNodes?)", "ax.outlineAbov (did you mean ax.outlineAbove?)", "screenshot.fromat (did you mean screenshot.format?)", "foo", "log.txt (did you mean log.text?)"],
+  );
+});
+
+test("config: unknown keys warn once in a session result, in doctor and in nostrings config", async () => {
+  const fsm = await import("node:fs");
+  const pathm = await import("node:path");
+  const cp = await import("node:child_process");
+  await withHome("nostrings-config-warn-", async (home) => {
+    fsm.writeFileSync(pathm.join(home, "config.json"), JSON.stringify({ apporval: "ask" }));
+    const first = await brokerHarness();
+    const a = await first.finish();
+    assert.equal(a.ok, true);
+    assert.match(a.content[0].text, /unknown setting, ignored: apporval \(did you mean approval\?\)/);
+    const bin = pathm.join(pathm.dirname(new URL(import.meta.url).pathname), "..", "bin", "nostrings.mjs");
+    const r = cp.spawnSync(process.execPath, [bin, "config"], { encoding: "utf8", timeout: 60000, env: { ...process.env, NOSTRINGS_HOME: home } });
+    assert.equal(r.status, 0);
+    assert.equal(JSON.parse(r.stdout).ax.outlineAbove, 250);
+    assert.match(r.stderr, /unknown settings in .*config\.json, ignored: apporval \(did you mean approval\?\)/);
+    fsm.writeFileSync(pathm.join(home, "config.json"), JSON.stringify({ input: "fg" }));
+    const bad = cp.spawnSync(process.execPath, [bin, "config"], { encoding: "utf8", timeout: 60000, env: { ...process.env, NOSTRINGS_HOME: home } });
+    assert.notEqual(bad.status, 0);
+    assert.match(bad.stderr, /input must be background or foreground/);
+    // With no daemon running, run says why instead of waiting for one that exits.
+    const run = cp.spawnSync(process.execPath, [bin, "run", "1+1"], { encoding: "utf8", timeout: 60000, env: { ...process.env, NOSTRINGS_HOME: home } });
+    assert.notEqual(run.status, 0);
+    assert.match(run.stderr, /input must be background or foreground/);
+    assert.doesNotMatch(run.stderr, /did not start/);
+  });
+});
+
+test("a broker shows the unknown-keys warning once, and again only when it changes", async () => {
+  const fsm = await import("node:fs");
+  const pathm = await import("node:path");
+  const { EventEmitter } = await import("node:events");
+  const { Broker } = await import("../src/broker.mjs");
+  await withHome("nostrings-config-once-", async (home) => {
+    const sent = [];
+    const child = Object.assign(new EventEmitter(), { stdin: { write: (line) => sent.push(JSON.parse(line)) }, kill() {} });
+    const lines = new EventEmitter();
+    const broker = new Broker({ runner: { child, lines, isolation: { warnings: [] }, stderr: () => "" }, client: "unit", host: await fakeHost() });
+    const run = async () => {
+      const done = broker.eval("1");
+      await new Promise((r) => setTimeout(r, 0));
+      const msg = sent.filter((m) => m.op === "eval").at(-1);
+      lines.emit("message", { op: "done", id: msg.id, ok: true, content: [{ type: "text", text: "1" }] });
+      return (await done).content.map((c) => c.text).join("\n");
+    };
+    const file = pathm.join(home, "config.json");
+    fsm.writeFileSync(file, JSON.stringify({ cursr: false }));
+    assert.match(await run(), /cursr \(did you mean cursor\?\)/);
+    assert.doesNotMatch(await run(), /warning/);
+    fsm.writeFileSync(file, JSON.stringify({ cursr: false, settle: 1 }));
+    assert.match(await run(), /cursr .*, settle/);
+    fsm.writeFileSync(file, "{}");
+    assert.equal(await run(), "1");
+    broker.kill();
+  });
+});
+
+test("getScreenshot refuses a format or quality typo before calling the backend", async () => {
+  const { app } = fakeApp();
+  await assert.rejects(app.getScreenshot({ format: "jpg" }), /format is "png" or "jpeg", not "jpg"/);
+  await assert.rejects(app.getScreenshot({ quality: 150 }), /quality is a number from 0 to 100/);
+  // null means "use the config default", as before.
+  await assert.rejects(app.getScreenshot({ format: null, quality: null }), /unexpected screenshot/);
+});
+
+// A macOS app whose OK button counts presses, unless `drop` is set (a dropped
+// click); its text field takes typed text. Records calls and printed lines.
+function effectApp({ drop = false, effectCheck, nodes: extra, truncated = false, abort } = {}) {
+  const state = { count: 0, name: "", drop, late: false, hitRole: "AXButton" };
+  const calls = [];
+  const printed = [];
+  const logged = [];
+  const nodes = () =>
+    extra ?? [
+      { i: 0, d: 0, role: "AXWindow", title: "Counter", frame: [0, 0, 200, 300] },
+      { i: 1, d: 1, role: "AXStaticText", value: `Count: ${state.count}`, frame: [10, 10, 100, 20] },
+      { i: 2, d: 1, role: "AXButton", title: "OK", actions: ["AXPress"], frame: [10, 40, 80, 20] },
+      { i: 3, d: 1, role: "AXTextField", desc: "Name", value: state.name, settable: true, focused: true, frame: [10, 70, 100, 20] },
+    ];
+  const ctx = {
+    cell: 1,
+    config: { effectCheck, input: "foreground", cursor: false, log: { text: false }, screenshot: { maxLongSide: 1568, maxPixels: 1_150_000 }, ax: { maxNodes: 800, maxDepth: 40, maxTextLength: 160 } },
+    checkAbort() {},
+    log: (entry) => logged.push(entry),
+    async settle() {},
+    out: { text: (t) => printed.push(t) },
+    backend: {
+      platform: "macos",
+      async request(method, params) {
+        calls.push(method);
+        if (method === "windows") return [{ index: 0, windowId: 7, frame: [0, 0, 200, 300], scale: 2, title: "Counter", focused: true }];
+        if (method === "axTree") {
+          if (state.late) { state.late = false; state.count += 1; }
+          if (abort?.armed) throw Object.assign(new Error("stopped by user"), { name: "Stopped" });
+          return { window: { title: "Counter", windowId: 7 }, nodes: nodes(), truncated };
+        }
+        if (method === "elementFrame") return { frame: nodes().find((n) => n.i === params.index)?.frame ?? [150, 250, 20, 20] };
+        if (method === "hitTest") return { index: 2, role: state.hitRole, actions: ["AXPress"] };
+        if (method === "actionNames") return { actions: ["AXPress"] };
+        if (method === "performAction") { if (abort) abort.armed = true; if (!state.drop) state.count += 1; return {}; }
+        if (method === "click") return {};
+        if (method === "activate" || method === "isActive") return { active: true };
+        if (method === "type") { if (!state.drop) state.name += params.text; return {}; }
+        if (method === "setValue") { if (!state.drop) state.name = params.value; return {}; }
+        if (method === "keys") { state.count = 0; return {}; }
+        throw new Error(`unexpected ${method}`);
+      },
+    },
+  };
+  return { app: new App(ctx, { name: "Counter", pid: 1 }), state, calls, printed, logged };
+}
+
+const noEffect = (printed) => printed.filter((t) => t.startsWith("(no visible change"));
+
+test("a click that changes the window prints nothing extra and sets lastEffect", async () => {
+  const { app, printed } = effectApp();
+  await app.getAXState();
+  printed.length = 0;
+  await app.click(2);
+  assert.deepEqual(noEffect(printed), []);
+  assert.equal(app.lastEffect, "changed");
+  // The check's read is the next baseline: a second click is checked too.
+  await app.click(2);
+  assert.equal(app.lastEffect, "changed");
+});
+
+test("a dropped click, typeText or setValue prints one notice and logs it", async () => {
+  const { app, printed, logged } = effectApp({ drop: true });
+  await app.getAXState();
+  await app.click(2);
+  assert.equal(app.lastEffect, "none");
+  assert.equal(noEffect(printed).length, 1);
+  assert.match(noEffect(printed)[0], /Counter's window "Counter" reads the same after click #2/);
+  assert.deepEqual(logged.at(-1), { app: "Counter", action: "noEffect", of: "click", target: "#2" });
+  await app.typeText("hi");
+  assert.equal(app.lastEffect, "none");
+  await app.setValue(3, "x");
+  assert.equal(app.lastEffect, "none");
+  assert.equal(noEffect(printed).length, 3);
+});
+
+test("an app that updates late is looked at again before the notice", async () => {
+  const { app, state, printed } = effectApp({ drop: true });
+  await app.getAXState();
+  // The first look after the click sees the old tree; the change lands
+  // (armed 100 ms in) before the second look, 300 ms later.
+  const click = app.click(2);
+  setTimeout(() => { state.late = true; }, 100);
+  await click;
+  assert.equal(app.lastEffect, "changed");
+  assert.deepEqual(noEffect(printed), []);
+});
+
+test("the effect check needs a read first and adds no read when there was none", async () => {
+  const { app, calls, printed } = effectApp({ drop: true });
+  await app.click(2);
+  assert.equal(app.lastEffect, null);
+  assert.ok(!calls.includes("axTree"), calls.join());
+  assert.deepEqual(noEffect(printed), []);
+});
+
+test("another action between the read and a click drops the baseline", async () => {
+  // pressKey resets the counter (a change the check never saw); the click
+  // then brings it back to what the read showed, which is not "no effect".
+  const { app, state, printed } = effectApp();
+  state.count = 0;
+  await app.getAXState();
+  state.count = 0;
+  await app.pressKey("Escape");
+  await app.click(2);
+  assert.equal(app.lastEffect, null);
+  assert.deepEqual(noEffect(printed), []);
+});
+
+test("no effect check for text-field clicks, double clicks, drawn screens, secure fields, or effectCheck: false", async () => {
+  {
+    const { app, state, printed } = effectApp({ drop: true });
+    await app.getAXState();
+    state.hitRole = "AXTextField";
+    await app.click([20, 150]);
+    state.hitRole = "AXButton";
+    await app.doubleClick(2);
+    assert.equal(app.lastEffect, null);
+    assert.deepEqual(noEffect(printed), []);
+  }
+  {
+    const { app, printed } = effectApp({ drop: true, effectCheck: false });
+    await app.getAXState();
+    await app.click(2);
+    assert.equal(app.lastEffect, null);
+    assert.deepEqual(noEffect(printed), []);
+  }
+  {
+    const nodes = [{ i: 0, d: 0, role: "AXWindow", title: "Canvas", frame: [0, 0, 200, 300] }, { i: 2, d: 1, role: "AXButton", title: "OK", frame: [10, 40, 80, 20] }];
+    const { app, printed } = effectApp({ drop: true, nodes });
+    await app.getAXState();
+    await app.click(2);
+    assert.deepEqual(noEffect(printed), []);
+  }
+  {
+    const nodes = [{ i: 0, d: 0, role: "AXWindow", title: "Login", frame: [0, 0, 200, 300] }, { i: 1, d: 1, role: "AXStaticText", value: "Password" }, { i: 2, d: 1, role: "AXSecureTextField", focused: true, frame: [10, 40, 80, 20] }];
+    const { app, printed } = effectApp({ drop: true, nodes });
+    await app.getAXState();
+    await app.typeText("secret");
+    assert.deepEqual(noEffect(printed), []);
+  }
+});
+
+test("effectFingerprint sees window titles and opened windows, not frames", () => {
+  const tree = (title, value) => ({ window: { title, windowId: 7 }, nodes: [{ i: 0, d: 0, role: "AXWindow", title, frame: [0, 0, 10, 10] }, { i: 1, d: 1, role: "AXStaticText", value, frame: [1, 1, 5, 5] }] });
+  const w = [{ windowId: 7, title: "A" }];
+  const base = effectFingerprint(w, tree("A", "1"), 7).fp;
+  assert.equal(effectFingerprint(w, { ...tree("A", "1"), nodes: tree("A", "1").nodes.map((n) => ({ ...n, frame: [9, 9, 9, 9] })) }, 7).fp, base);
+  assert.notEqual(effectFingerprint(w, tree("A", "2"), 7).fp, base);
+  assert.notEqual(effectFingerprint(w, tree("B", "1"), 7).fp, base);
+  assert.notEqual(effectFingerprint([...w, { windowId: 8, title: "Dialog" }], tree("A", "1"), 7).fp, base);
+});
+
+test("no effect check on truncated trees, cut long text, elements outside the read, or an old baseline", async () => {
+  {
+    const { app, printed } = effectApp({ drop: true, truncated: true });
+    await app.getAXState();
+    await app.click(2);
+    assert.equal(app.lastEffect, null);
+    assert.deepEqual(noEffect(printed), []);
+  }
+  {
+    const long = "x".repeat(160) + "…";
+    const nodes = [{ i: 0, d: 0, role: "AXWindow", title: "Doc", frame: [0, 0, 200, 300] }, { i: 1, d: 1, role: "AXStaticText", value: "Doc" }, { i: 3, d: 1, role: "AXTextArea", value: long, focused: true, frame: [10, 70, 100, 20] }];
+    const { app, printed } = effectApp({ drop: true, nodes });
+    await app.getAXState();
+    await app.typeText("more");
+    await app.getAXState({ emit: false });
+    await app.setValue(3, "y");
+    assert.deepEqual(noEffect(printed), []);
+  }
+  {
+    const { app, printed } = effectApp({ drop: true });
+    await app.getAXState();
+    await app.click(42); // not in the window the baseline read
+    assert.equal(app.lastEffect, null);
+    assert.deepEqual(noEffect(printed), []);
+  }
+  {
+    const { app, printed } = effectApp({ drop: true });
+    const realNow = Date.now;
+    try {
+      await app.getAXState();
+      Date.now = () => realNow() + 61_000;
+      await app.click(2);
+    } finally {
+      Date.now = realNow;
+    }
+    assert.equal(app.lastEffect, null);
+    assert.deepEqual(noEffect(printed), []);
+  }
+});
+
+test("a stop during the effect check stops the action", async () => {
+  const abort = { armed: false };
+  const { app } = effectApp({ abort });
+  await app.getAXState();
+  await assert.rejects(app.click(2), (e) => e.name === "Stopped");
+});
+
+async function withSecretsConfig(secrets, fn, extra = {}) {
+  const fsm = await import("node:fs");
+  const pathm = await import("node:path");
+  return withHome("nostrings-secret-", async (home) => {
+    fsm.writeFileSync(pathm.join(home, "config.json"), JSON.stringify({ secrets, ...extra }));
+    return fn(home);
+  });
+}
+
+test("typeSecret: the value goes from broker to backend only; runner, replies and the log never see it", async () => {
+  const fsm = await import("node:fs");
+  const pathm = await import("node:path");
+  const value = "hunter2-token-XYZ";
+  process.env.NS_UNIT_SECRET = value;
+  try {
+    await withSecretsConfig({ gh: { env: "NS_UNIT_SECRET", apps: ["DEV.nostrings.fake"] } }, async (home) => {
+      const h = await brokerHarness({
+        handlers: {
+          type: () => ({ route: "fake" }),
+          axTree: () => ({ nodes: [{ i: 1, d: 0, role: "AXTextField", value: `pre ${value} post` }] }),
+          click: () => {
+            throw Object.assign(new Error(`field holds ${value}`), { code: "failed" });
+          },
+        },
+      });
+      const typed = await h.call("host", "type", { pid: 4242, secret: "gh", text: "ignored", secretApps: ["evil"], anyField: true });
+      assert.equal(typed.error, undefined, JSON.stringify(typed.error));
+      const [, params] = h.host.calls.find(([m]) => m === "type");
+      assert.equal(params.text, value);
+      assert.deepEqual(params.secretApps, ["DEV.nostrings.fake"], "the broker's app list, not the runner's");
+      assert.equal(params.anyField, undefined, "the runner cannot ask for any field");
+      const tree = await h.call("host", "axTree", { pid: 4242 });
+      assert.equal(tree.result.nodes[0].value, "pre [secret gh] post");
+      const failed = await h.call("host", "click", { pid: 4242, x: 1, y: 1 });
+      assert.equal(failed.error.message, "field holds [secret gh]");
+      await h.finish();
+      assert.equal(JSON.stringify(h.sent).includes(value), false, "nothing sent to the runner holds the value");
+      const log = fsm.readFileSync(pathm.join(home, "actions.log"), "utf8");
+      assert.equal(log.includes(value), false);
+      const entry = log.trim().split("\n").map((l) => JSON.parse(l)).find((e) => e.action === "type");
+      assert.deepEqual(entry.params, { secret: "gh" });
+    }, { log: { enabled: true, text: true } });
+  } finally {
+    delete process.env.NS_UNIT_SECRET;
+  }
+});
+
+test("typeSecret: refuses unknown names, unlisted apps, other methods, short or unset values; strips runner-set checks", async () => {
+  process.env.NS_UNIT_SECRET = "long-enough";
+  process.env.NS_UNIT_SHORT = "abcdefg";
+  process.env.NS_UNIT_MULTI = "first-line\nsecond";
+  try {
+    await withSecretsConfig(
+      {
+        gh: { env: "NS_UNIT_SECRET", apps: ["dev.nostrings.fake"], anyField: true },
+        short: { env: "NS_UNIT_SHORT", apps: ["dev.nostrings.fake"] },
+        unset: { env: "NS_UNIT_NOT_SET", apps: ["dev.nostrings.fake"] },
+        multiline: { env: "NS_UNIT_MULTI", apps: ["dev.nostrings.fake"] },
+        kc: { keychain: { service: "svc", account: "me" }, apps: ["dev.nostrings.fake"] },
+      },
+      async () => {
+        const keychainReads = [];
+        const h = await brokerHarness({
+          handlers: { type: () => ({}), systemKeys: () => ({}), click: () => ({}) },
+          readKeychain: async (item) => (keychainReads.push(item), "from-keychain"),
+        });
+        const unknown = await h.call("host", "type", { pid: 4242, secret: "nope" });
+        assert.equal(unknown.error.code, "not_found");
+        assert.match(unknown.error.message, /it has: gh, short, unset, multiline, kc/);
+        const other = await h.call("host", "type", { pid: 77, secret: "gh" });
+        assert.equal(other.error.code, "denied");
+        for (const method of ["click", "systemKeys", "setValue", "pasteStash"]) {
+          const r = await h.call("host", method, { pid: 4242, secret: "gh", x: 1, y: 1 });
+          assert.match(r.error?.message ?? "", /only be typed with app.typeSecret/, method);
+        }
+        assert.match((await h.call("host", "type", { pid: 4242, secret: "short" })).error.message, /8 to 4096/);
+        assert.match((await h.call("host", "type", { pid: 4242, secret: "unset" })).error.message, /NS_UNIT_NOT_SET is not set/);
+        assert.match((await h.call("host", "type", { pid: 4242, secret: "multiline" })).error.message, /control character/);
+        const kc = await h.call("host", "type", { pid: 4242, secret: "kc" });
+        if (process.platform === "darwin") {
+          assert.equal(kc.error, undefined);
+          assert.deepEqual(keychainReads, [{ service: "svc", account: "me" }]);
+        } else {
+          assert.match(kc.error.message, /Keychain secrets are for the Mac/);
+          assert.deepEqual(keychainReads, []);
+        }
+        const ok = await h.call("host", "type", { pid: 4242, secret: "gh" });
+        assert.equal(ok.error, undefined);
+        assert.equal(h.host.calls.filter(([m]) => m === "type").at(-1)[1].anyField, true, "anyField comes from the config");
+        // Plain typing: checks the runner adds are dropped (only the broker sets them).
+        await h.call("host", "type", { pid: 4242, text: "hi", secretApps: ["x"], anyField: true });
+        const plain = h.host.calls.filter(([m]) => m === "type").at(-1)[1];
+        assert.deepEqual([plain.text, plain.secretApps, plain.anyField], ["hi", undefined, undefined]);
+        assert.equal(h.host.calls.some(([m, p]) => m !== "type" && p?.text === "long-enough"), false);
+        await h.finish();
+      },
+    );
+  } finally {
+    delete process.env.NS_UNIT_SECRET;
+    delete process.env.NS_UNIT_SHORT;
+    delete process.env.NS_UNIT_MULTI;
+  }
+});
+
+test("typeSecret on Android: listed package only, value reaches the device, reply scrubbed", async () => {
+  const { EventEmitter } = await import("node:events");
+  const value = "phone-pass-1234";
+  process.env.NS_UNIT_SECRET = value;
+  try {
+    await withSecretsConfig({ bank: { env: "NS_UNIT_SECRET", apps: ["com.example.bank"] } }, async () => {
+      const requests = [];
+      const device = Object.assign(new EventEmitter(), {
+        label: "emu",
+        async request(method, params) {
+          requests.push([method, params]);
+          return { route: "set-text", value: params.text };
+        },
+        close() {},
+      });
+      const h = await brokerHarness({ createDevice: () => device });
+      const wrong = await h.call("device", "type", { pid: "com.example.notes", secret: "bank" });
+      assert.equal(wrong.error.code, "denied");
+      const ok = await h.call("device", "type", { pid: "com.example.bank", secret: "bank" });
+      assert.equal(ok.result.value, "[secret bank]");
+      assert.equal(requests.length, 1);
+      assert.equal(requests[0][1].text, value);
+      assert.deepEqual(requests[0][1].secretApps, ["com.example.bank"]);
+      await h.finish();
+      assert.equal(JSON.stringify(h.sent).includes(value), false);
+    });
+  } finally {
+    delete process.env.NS_UNIT_SECRET;
+  }
+});
+
+test("secrets config: entries are checked; secret names are not unknown keys; the runner never gets the section", async () => {
+  const { loadConfig, unknownConfigKeys } = await import("../src/config.mjs");
+  await withSecretsConfig({ gh: { env: "GH_TOKEN", apps: ["com.apple.Safari"] }, kc: { keychain: { service: "nostrings" }, apps: ["x"], anyField: true } }, async () => {
+    assert.equal(loadConfig().secrets.gh.env, "GH_TOKEN");
+    assert.deepEqual(unknownConfigKeys(), []);
+    const h = await brokerHarness();
+    const evalMsg = h.sent.find((m) => m.op === "eval");
+    assert.equal("secrets" in evalMsg.config, false);
+    await h.finish();
+  });
+  const bad = [
+    [{ gh: { apps: ["x"] } }, /exactly one of env or keychain/],
+    [{ gh: { env: "A", keychain: { service: "s" }, apps: ["x"] } }, /exactly one of env or keychain/],
+    [{ gh: { env: "has space", apps: ["x"] } }, /environment variable name/],
+    [{ gh: { env: "A" } }, /apps must list/],
+    [{ gh: { env: "A", apps: [] } }, /apps must list/],
+    [{ gh: { keychain: "svc", apps: ["x"] } }, /keychain must be/],
+    [{ gh: { env: "A", apps: ["x"], value: "oops" } }, /value is not a secret setting/],
+    [{ gh: { env: "A", apps: ["x"], anyField: "yes" } }, /anyField must be true or false/],
+    [{ "bad name": { env: "A", apps: ["x"] } }, /secret name is letters/],
+    [["gh"], /secrets must be an object/],
+  ];
+  for (const [secrets, pattern] of bad) {
+    await withSecretsConfig(secrets, async () => assert.throws(() => loadConfig(), pattern, JSON.stringify(secrets)));
+  }
+});
+
+test("app.typeSecret sends the name, never a text param, and logs the name", async () => {
+  const requests = [];
+  const ctx = {
+    config: { cursor: false, input: "foreground", log: { text: true }, screenshot: { maxLongSide: 1568, maxPixels: 1_150_000 }, ax: { maxNodes: 800, maxDepth: 40, maxTextLength: 160 } },
+    checkAbort() {},
+    settle: async () => {},
+    cell: 1,
+    log() {},
+    out: { text() {} },
+    backend: {
+      async request(method, params) {
+        requests.push({ method, params });
+        if (method === "isActive") return { active: true };
+        return { route: "fake" };
+      },
+    },
+  };
+  const app = new App(ctx, { name: "Fake", pid: 4242 });
+  app.platform = "macos";
+  await app.typeSecret("gh");
+  const sent = requests.find((r) => r.method === "type").params;
+  assert.equal(sent.secret, "gh");
+  assert.equal("text" in sent, false);
+  await assert.rejects(() => app.typeSecret(""), /secret name/);
+});
+test("errors: every code has a retry value and a hint, and docs/api.md lists the same table", async () => {
+  const fsm = await import("node:fs");
+  const { RETRY, RETRY_VALUES, retryLine, withRetry } = await import("../src/errors.mjs");
+  for (const [code, [retry, hint]] of Object.entries(RETRY)) {
+    assert.ok(RETRY_VALUES.includes(retry), `${code}: ${retry}`);
+    assert.ok(hint.length > 10 && hint.length < 160, `${code}: hint length ${hint.length}`);
+  }
+  // Every code the protocol doc names is covered.
+  const protocol = fsm.readFileSync(new URL("../docs/backend-protocol.md", import.meta.url), "utf8");
+  const errors = protocol.slice(protocol.indexOf("## Errors"));
+  for (const [, code] of errors.matchAll(/^\| `([a-z_]+)` \|/gm)) assert.ok(RETRY[code], `backend-protocol.md code ${code} has no retry entry`);
+  // docs/api.md's table matches src/errors.mjs row for row.
+  const api = fsm.readFileSync(new URL("../docs/api.md", import.meta.url), "utf8");
+  const section = api.slice(api.indexOf("## Errors and retries"));
+  const rows = [...section.matchAll(/^\| `([a-z_]+)` \| `([a-z_]+)` \| (.+) \|$/gm)].map(([, code, retry, hint]) => [code, [retry, hint]]);
+  assert.deepEqual(Object.fromEntries(rows), Object.fromEntries(Object.entries(RETRY)));
+  // Unknown codes assume the action may have happened; an existing value is kept.
+  assert.equal(withRetry(Object.assign(new Error("x"), { code: "brand_new" })).retry, "check_first");
+  assert.equal(withRetry(Object.assign(new Error("x"), { code: "stale_index", retry: "safe" })).retry, "safe");
+  assert.equal(retryLine(new Error("no code")), "");
+  assert.match(retryLine(Object.assign(new Error("x"), { code: "stale_index" })), /^\[stale_index\] retry: fix_first\. Read the tree again/);
+});
+
+test("runner: a backend error carries retry and hint, and an uncaught one prints them", async () => {
+  const { Session } = await import("../src/session.mjs");
+  await withHome("nostrings-retry-", async () => {
+    const host = await fakeHost({
+      windows: () => {
+        throw Object.assign(new Error("The window is gone"), { code: "no_window" });
+      },
+    });
+    const session = new Session({ client: "unit", brokerOptions: { host } });
+    try {
+      const caught = await session.run(
+        `const app = await ui.getApp("Fake");
+         let got;
+         try { await app.windows() } catch (e) { got = [e.code, e.retry, e.hint] }
+         JSON.stringify(got)`,
+        { timeoutMs: 20_000 },
+      );
+      assert.ok(caught.ok, JSON.stringify(caught).slice(0, 500));
+      const [code, retry, hint] = JSON.parse(caught.content.at(-1).text);
+      assert.deepEqual([code, retry], ["no_window", "fix_first"]);
+      assert.match(hint, /app\.windows\(\)/);
+      const uncaught = await session.run("await app.windows()", { timeoutMs: 20_000 });
+      assert.equal(uncaught.ok, false);
+      const text = uncaught.content.map((c) => c.text).join("\n");
+      assert.match(text, /The window is gone\n\[no_window\] retry: fix_first\. /);
+    } finally {
+      session.reset();
+    }
+  });
+});
+
+test("errors: a code named like an Object.prototype key does not throw", async () => {
+  const { withRetry, retryLine } = await import("../src/errors.mjs");
+  for (const code of ["constructor", "toString", "__proto__", "hasOwnProperty"]) {
+    assert.equal(withRetry(Object.assign(new Error("x"), { code })).retry, "check_first");
+    assert.match(retryLine(Object.assign(new Error("x"), { code })), /retry: check_first/);
+  }
 });

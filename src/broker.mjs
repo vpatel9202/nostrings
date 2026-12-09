@@ -22,7 +22,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import { createBackend, createDeviceBackend } from "./backends/index.mjs";
-import { loadConfig, paths } from "./config.mjs";
+import { loadConfig, paths, SECRET_NAME, unknownConfigKeys } from "./config.mjs";
 import { listScripts, readScript, saveScript, scriptsDir, SCRIPT_NAME } from "./scripts.mjs";
 import { LOG_LIMIT, scriptLogData } from "./api.mjs";
 import { promptOpen } from "./approval.mjs";
@@ -53,6 +53,19 @@ const NOSTRINGS_METHODS = new Set(["ocr", "saveScript", "scriptRun", "scriptLog"
 export const SURFACES = {
   "macos:notifications": { name: "your notifications", reason: "Notifications can show messages and one-time codes." },
 };
+
+// app.typeSecret: the methods a secret can go to, per target. The runner
+// sends {secret: name}; the broker puts the value in and the backend checks
+// where it lands (a password field of a listed app).
+const SECRET_METHODS = { host: new Set(["type", "insertText"]), device: new Set(["type"]) };
+// Shorter values would also be scrubbed out of every reply (a 2-letter
+// secret matches half the words on screen).
+// The scrubber is also an oracle: a script can type a guess into a field and
+// see whether it comes back scrubbed. Eight characters keeps that from
+// being a quick search; SECURITY.md says low-entropy secrets are not protected.
+const MIN_SECRET_LENGTH = 8;
+const MAX_SECRET_LENGTH = 4096;
+const SECURITY = "/usr/bin/security";
 
 // Reads, not logged (as before the split).
 const QUIET = new Set([
@@ -142,6 +155,8 @@ const TEXT_METHODS = new Set(["type", "insertText", "setValue", "pasteStash", "s
 
 export function summarize(method, params, logText) {
   const out = {};
+  // app.typeSecret: the secret's name only, never its text or length.
+  if (typeof params?.secret === "string") return { secret: params.secret.slice(0, 64) };
   for (const [key, value] of Object.entries(params ?? {})) {
     if (key === "pid" || key === "data" || key === "screen" || key === "mode" || key === "windowId") continue;
     const isText = typeof value === "string" && (key === "text" || key === "value" || (TEXT_METHODS.has(method) && key !== "op"));
@@ -173,16 +188,20 @@ export class Broker {
   #devices = new Map();
   #createDevice;
   #cell = null; // {id, title, stopped, images, notes, done}
+  #configWarning = null; // the unknown-keys warning last shown, shown again only if it changes
   #nextCell = 1;
   #chain = Promise.resolve();
   #closed = false;
   #pidBundle = new Map(); // macOS pid -> bundle id, from results the helper returned
   #authorizedPids = new Set(); // pids a gated request passed the helper's approval for
+  #secrets = new Map(); // secret value -> name, for every secret this session has read
+  #readKeychain;
   #onExit;
 
   #openBundle;
 
-  constructor({ runner, client = "An agent", imageMode = "inline", host, createDevice = (options) => createDeviceBackend(options), onExit, openBundle } = {}) {
+  constructor({ runner, client = "An agent", imageMode = "inline", host, createDevice = (options) => createDeviceBackend(options), onExit, openBundle, readKeychain } = {}) {
+    this.#readKeychain = readKeychain ?? readKeychainItem;
     this.#openBundle = openBundle ?? ((bundleId) => execFileAsync("/usr/bin/open", ["-b", bundleId], { timeout: 20_000 }));
     this.#runner = runner;
     this.#client = client;
@@ -225,7 +244,7 @@ export class Broker {
     try {
       fs.mkdirSync(paths.home, { recursive: true, mode: 0o700 });
       // Fixed fields last: nothing in `entry` can overwrite them.
-      const line = { ...entry, ts: new Date().toISOString(), client: this.#client, step: this.#cell?.title ?? undefined };
+      const line = this.#scrub({ ...entry, ts: new Date().toISOString(), client: this.#client, step: this.#cell?.title ?? undefined });
       fs.appendFileSync(paths.log, `${JSON.stringify(line)}\n`, { mode: 0o600 });
     } catch {
       // Logging must never break an action.
@@ -248,19 +267,27 @@ export class Broker {
     } catch (error) {
       return { ok: false, content: [{ type: "text", text: error.message }] };
     }
+    let warning = null;
+    try {
+      const unknown = unknownConfigKeys();
+      warning = unknown.length ? `nostrings warning: ${paths.config} has unknown setting${unknown.length > 1 ? "s" : ""}, ignored: ${unknown.join(", ")}.` : null;
+    } catch {}
+    const showWarning = warning !== this.#configWarning ? warning : null;
     const id = this.#nextCell++;
     let resolveDone;
     const done = new Promise((resolve) => (resolveDone = resolve));
     this.#cell = { id, title: title || null, config, stopped: null, images: new Map(), imageBytes: 0, dropped: 0, nextImage: 1, notes: [], queue: [], pumping: false, resolve: resolveDone };
     // The runner gets the settings the script layer reads, not the approval
     // lists or mode.
-    const { approval, allow, deny, askFirst, daemon, ...forRunner } = config;
+    const { approval, allow, deny, askFirst, daemon, secrets, ...forRunner } = config;
     this.#send({ op: "eval", id, code, config: forRunner, scripts: this.#scriptSnapshot() });
     const reply = await done;
     const cell = this.#cell;
     this.#cell = null;
     if (reply.raw) return reply.raw;
     const content = this.#finish(reply.content, cell);
+    this.#configWarning = warning;
+    if (showWarning) content.unshift({ type: "text", text: showWarning });
     if (cell.stopped) {
       // Whatever the runner says, a stopped call failed, and says why.
       const last = content.at(-1);
@@ -363,7 +390,7 @@ export class Broker {
         if (typeof message.reason === "string") this.#stop(message.reason, "runner");
         return;
       case "done":
-        if (this.#cell && message.id === this.#cell.id) this.#cell.resolve({ ok: message.ok === true, content: message.content });
+        if (this.#cell && message.id === this.#cell.id) this.#cell.resolve({ ok: message.ok === true, content: this.#scrub(message.content) });
         return;
       default:
       // Anything else (a second ready, junk a cell printed) is ignored.
@@ -371,7 +398,81 @@ export class Broker {
   }
 
   #reply(rid, body) {
-    this.#send({ op: "reply", rid, ...body });
+    this.#send({ op: "reply", rid, ...this.#scrub(body) });
+  }
+
+  // Every secret this session has read, taken out of what goes back to the
+  // runner (and so to the model): tree values, OCR text, clipboard reads,
+  // error messages. Screenshots are pictures and are not changed, which is
+  // why secrets go only into password fields unless a secret says anyField.
+  #scrub(value, depth = 0) {
+    if (this.#secrets.size === 0 || depth > 64) return value;
+    if (typeof value === "string") {
+      let out = value;
+      for (const [secret, name] of this.#secrets) if (out.includes(secret)) out = out.split(secret).join(`[secret ${name}]`);
+      return out;
+    }
+    if (Array.isArray(value)) return value.map((v) => this.#scrub(v, depth + 1));
+    if (isPlainObject(value)) {
+      const out = {};
+      for (const [k, v] of Object.entries(value)) {
+        // Image bytes are base64; a secret could match by chance, and changing them breaks the image.
+        if (k === "data" && /^image\//.test(String(value.mimeType))) out[k] = v;
+        else out[k] = this.#scrub(v, depth + 1);
+      }
+      return out;
+    }
+    return value;
+  }
+
+  // Swaps {secret: name} for the value, from the config's entry for that
+  // name, and adds what the backend checks before typing it: the apps it may
+  // go to and, unless the entry says anyField, a password field.
+  async #withSecret(cell, target, method, params) {
+    const name = params.secret;
+    if (!SECRET_METHODS[target]?.has(method)) throw coded("Refused: a secret can only be typed with app.typeSecret()", "bad_request");
+    if (typeof name !== "string" || !SECRET_NAME.test(name)) throw coded("Refused: bad secret name", "bad_request");
+    const secrets = cell.config.secrets ?? {};
+    const entry = Object.hasOwn(secrets, name) ? secrets[name] : null;
+    if (!entry) {
+      const names = Object.keys(secrets);
+      throw coded(`No secret named "${name}" in ${paths.config}${names.length ? ` (it has: ${names.join(", ")})` : "; add one under \"secrets\" (see SECURITY.md)"}`, "not_found");
+    }
+    const apps = entry.apps.map((a) => a.toLowerCase());
+    let app;
+    if (target === "host") {
+      if (!Number.isInteger(params.pid)) throw coded("Refused: typeSecret needs an app", "bad_request");
+      if (!this.#pidBundle.has(params.pid)) this.#remember(await this.#host.request("listApps"));
+      app = this.#pidBundle.get(params.pid);
+    } else app = typeof params.pid === "string" ? params.pid : undefined;
+    if (!app || !apps.includes(app.toLowerCase())) {
+      throw coded(`Refused: secret "${name}" may only be typed into ${entry.apps.join(", ")}${app ? `, not ${app}` : ""}`, "denied");
+    }
+    const value = await this.#secretValue(name, entry);
+    this.#secrets.set(value, name);
+    const { text, secretApps, anyField, ...rest } = params;
+    return { ...rest, text: value, secret: name, secretApps: entry.apps, ...(entry.anyField === true ? { anyField: true } : {}) };
+  }
+
+  async #secretValue(name, entry) {
+    let value;
+    if (entry.env != null) {
+      value = process.env[entry.env];
+      if (value == null || value === "") throw coded(`Secret "${name}": $${entry.env} is not set where nostrings runs (the MCP server's environment)`, "not_found");
+    } else {
+      if (process.platform !== "darwin") throw coded(`Secret "${name}": Keychain secrets are for the Mac; use env on this computer`, "bad_request");
+      try {
+        value = await this.#readKeychain(entry.keychain);
+      } catch (error) {
+        throw coded(`Secret "${name}": no Keychain item for service "${entry.keychain.service}"${entry.keychain.account ? ` and account "${entry.keychain.account}"` : ""} (${String(error?.message ?? error).split("\n")[0].slice(0, 160)})`, "not_found");
+      }
+    }
+    if (typeof value !== "string" || value.length < MIN_SECRET_LENGTH || value.length > MAX_SECRET_LENGTH) {
+      throw coded(`Secret "${name}" must be ${MIN_SECRET_LENGTH} to ${MAX_SECRET_LENGTH} characters`, "bad_request");
+    }
+    // Return and Tab would move focus out of the checked field mid-secret.
+    if (/[\u0000-\u001f\u007f]/.test(value)) throw coded(`Secret "${name}" has a line break, tab or other control character; it is typed only as one line`, "bad_request");
+    return value;
   }
 
   // Requests run one at a time per cell, in order. A stop refuses the ones
@@ -427,6 +528,12 @@ export class Broker {
         // The backend allows up to 300000 ms; the 60 s action clamp would cut it silently.
         if (timeout !== undefined) params.timeout = checkParams(timeout, 1);
       } else params = checkParams(raw);
+      if (params.secret !== undefined) params = await this.#withSecret(cell, target, method, params);
+      else if (target === "host" || target === "device") {
+        // Only the broker sets these, and only with a secret's value.
+        delete params.secretApps;
+        delete params.anyField;
+      }
       if ((target === "host" || target === "device") && !isRead(method) && promptOpen()) {
         throw coded("Refused: an approval dialog is open; nothing acts until the user answers it.", "busy");
       }
@@ -733,4 +840,13 @@ function safeConfig() {
   } catch {
     return null;
   }
+}
+
+// A generic password from the login Keychain, by service (and account), with
+// /usr/bin/security. Items made with `security add-generic-password` list
+// `security` as trusted, so this does not prompt; others make macOS ask.
+export async function readKeychainItem({ service, account }) {
+  const args = ["find-generic-password", "-s", service, ...(account ? ["-a", account] : []), "-w"];
+  const { stdout } = await execFileAsync(SECURITY, args, { timeout: 60_000, maxBuffer: 1 << 16 });
+  return stdout.endsWith("\n") ? stdout.slice(0, -1) : stdout;
 }

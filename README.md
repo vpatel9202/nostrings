@@ -9,7 +9,9 @@
 writes a few lines of JavaScript per step to drive your Mac apps and your
 Android phone. It reads the accessibility tree as text diffs, not screenshots.
 Input goes to apps in the background, so your mouse, keyboard and screen stay
-yours.
+yours. Many computer-use tools take one tool call per action and return a
+screenshot or full tree each time; nostrings runs a whole step in one call
+and, after the first read, prints only what changed.
 
 ![Someone browses Wikipedia in Safari while an agent works Calculator and types the result into TextEdit in the background](https://raw.githubusercontent.com/vpatel9202/nostrings/main/media/demo.gif)
 
@@ -63,6 +65,10 @@ await clock.getAXState();
 - **Background by default.** Keys, clicks, drags and scrolls reach the app
   while you keep working in another one. On Android 14+ apps run on a hidden
   screen, so the phone's own screen is left alone.
+- **Says when a click did nothing.** After a click, `typeText` or `setValue`,
+  nostrings compares the window with the last read. If nothing changed, one
+  line says so, so the agent does not assume the step worked. A change prints
+  nothing extra. (New; unit-tested, not yet run on a Mac or phone.)
 - **Hidden actions, one call.** Row actions that apps tuck behind swipes and
   hover buttons (archive, flag, delete) are accessibility actions. Reads list
   them by name and `app.performSecondaryAction(i, "Archive")` runs them, with
@@ -216,8 +222,12 @@ This compares documented behavior, not measured results.
 
 ## How it compares
 
-Checked against each project's README and docs on 2026-11-03; the last three
-rows on 2026-11-19. "—" means I could not confirm it from those.
+Checked against each project's README and docs on 2026-11-03;
+native-devtools-mcp, OpenComputerUse and mobile-mcp on 2026-11-19;
+Windows-MCP, Maestro, and updates to open-computer-use and mobile-mcp on
+2026-12-09. "—" means I could not confirm it from
+those. More tools, and what each has that nostrings lacks:
+[docs/competitors.md](docs/competitors.md).
 
 | | Platforms | Actions per call | State between calls | Default read | Diffed reads | Background input | Needs |
 |---|---|---|---|---|---|---|---|
@@ -227,16 +237,19 @@ rows on 2026-11-19. "—" means I could not confirm it from those.
 | [lcu](https://github.com/amontlabs/lcu) | macOS (Apple silicon), Linux | as Codex; it runs Codex's runtime | as Codex | as Codex | as Codex | — | ChatGPT app installed |
 | [agent-desktop](https://github.com/vercel-labs/agent-desktop) | macOS, Windows, Linux | one per command, plus `batch` | refs tied to a snapshot | accessibility tree JSON | — | yes | Homebrew or npm |
 | [Peekaboo](https://github.com/openclaw/Peekaboo) | macOS 15+ | one per command | element IDs from a snapshot | screenshot or JSON UI map | — | yes | Homebrew or npm |
-| [open-computer-use](https://github.com/iFurySt/open-computer-use) | macOS, Linux, Windows | one per MCP call; CLI has sequences | — | app state | — | — | npm |
+| [open-computer-use](https://github.com/iFurySt/open-computer-use) | macOS, Linux, Windows | one per MCP call; CLI has sequences | persistent JS REPL (since 1.0.0) | app state | — | — | npm |
 | [computer-use-mcp](https://github.com/minghinmatthewlam/computer-use-mcp) | macOS 14+ | one per call | element IDs | screenshot and tree per action | — | yes | notarized binary |
 | [cua-driver](https://github.com/trycua/cua) | macOS, Windows, Linux | — | — | — | — | yes | see its docs |
 | [native-devtools-mcp](https://github.com/sh3ll3x3c/native-devtools-mcp) | macOS, Windows, Android, Chrome/Electron | one per call | — | — | — | yes on macOS (AX dispatch) | npm |
 | [OpenComputerUse](https://github.com/IAmJSD/OpenComputerUse) | macOS, Linux, Windows, Android, iOS | one per call, plus step lists and recipes | session ids | — | — | yes | Homebrew or a binary |
-| [mobile-mcp](https://github.com/mobile-next/mobile-mcp) | Android, iOS (no desktop) | one per call | — | — | — | n/a | npm |
+| [mobile-mcp](https://github.com/mobile-next/mobile-mcp) | Android, iOS (no desktop) | one per call, plus a batch tool | — | accessibility tree | — | n/a | npm |
+| [Windows-MCP](https://github.com/CursorTouch/Windows-MCP) | Windows | one per call | — | screenshot; UIA tree on request | — | — | see its docs |
+| [Maestro](https://github.com/mobile-dev-inc/maestro) | Android, iOS, web | YAML flow | — | — | — | n/a | single CLI binary, MCP server built in |
 
 **Pick something else if** you need Windows or Linux (agent-desktop, cua-driver,
-lcu), iOS (mobile-mcp, OpenComputerUse), a notarized binary with no build step
-(computer-use-mcp), or want OpenAI's actual runtime and already have the
+lcu; Windows-MCP for Windows only), iOS (mobile-mcp, Maestro, OpenComputerUse),
+mobile test flows that run in CI (Maestro), a notarized binary with no build
+step (computer-use-mcp), or want OpenAI's actual runtime and already have the
 ChatGPT app (lcu).
 
 ## Safety
@@ -251,6 +264,13 @@ going while you use other apps, and Escape stops any script if you grant Input
 Monitoring. On Android, apps and screens that can move money, read messages
 or codes, or change settings ask first in the same way, and so does reading
 notifications. Every action is logged to `~/.nostrings/actions.log`.
+
+Passwords and tokens never have to pass through the model: name them once
+in the config (from an environment variable or the macOS Keychain, with the
+apps they may go to) and the agent types them with `app.typeSecret("github")`.
+The value goes only into a password field of a listed app and is scrubbed
+from every read, error, and log line; limits (short secrets, browsers) and
+what has been tested are in [SECURITY.md](SECURITY.md#secrets).
 
 An approved app is approved for everything in it: allowing a browser lets the
 agent use every site you are signed in to. nostrings does not screen page
@@ -314,6 +334,11 @@ Everything else is public API. No OpenAI, Anthropic, or other vendor binaries.
 - `app.click(target)`, `doubleClick`, `rightClick`, `scroll`, `scrollTo`,
   `drag`, `setValue`, `focus`, `selectText`, `menu(["File", "Export…"])`.
 - `app.pressKey("ctrl+a")` uses xdotool names (`super` is Cmd). `app.typeText("text\n")`.
+  `app.typeSecret("github")` types a configured password the model never sees.
+- A click, `typeText` or `setValue` that leaves the window as it was prints
+  `(no visible change: ...)`; `app.lastEffect` is `"changed"`, `"none"` or `null`.
+- Errors say whether a retry is safe: `e.retry` is `safe`, `check_first`
+  (the action may have happened), `fix_first` or `no`, with a one-line `e.hint`.
 - `app.getScreenshot()` is the only way to get an image; `app.ocr()` reads
   text from screens the tree cannot describe.
 - `ui.scripts.save / list / run` for saved scripts; `ui.clipboard`,
@@ -343,6 +368,7 @@ Questions and ideas go in
 - [docs/backend-protocol.md](docs/backend-protocol.md): the backend contract, for ports.
 - [docs/testing.md](docs/testing.md): what has been run on real hardware.
 - [docs/roadmap.md](docs/roadmap.md): planned work; nothing there is shipped.
+- [docs/competitors.md](docs/competitors.md): monthly review of other computer-use tools and the gaps it found.
 - [SECURITY.md](SECURITY.md), [CONTRIBUTING.md](CONTRIBUTING.md), [CHANGELOG.md](CHANGELOG.md).
 
 ## License

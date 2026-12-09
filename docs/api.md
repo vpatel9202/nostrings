@@ -98,7 +98,9 @@ await calc.getAXState();
   Quoted text is a JSON string: a line break in a value shows as `\n`, and
   runs of spaces and tabs become one space. Indices are stable for the life of the session, so a diff means what it says.
 - `app.getScreenshot({window, format, quality, emit})` returns
-  `{width, height, mimeType, data}` and adds the image to the result. Over the
+  `{width, height, mimeType, data}` and adds the image to the result.
+  `format` is `"png"` or `"jpeg"` and `quality` 0 to 100; anything else
+  throws (default: the config's `screenshot` settings). Over the
   CLI the image is saved to a file and the path is printed. On macOS the image
   is the window's frame: the app's tooltips, popovers and menus over it show,
   but a part that hangs past the window's edge is cut off, and the app's other
@@ -205,6 +207,31 @@ windows).
   background, which only accessibility reaches. A click on a menu item waits
   for the menu to close. `modifiers` is a list such as `["shift"]`.
 - `app.doubleClick(target)`, `app.rightClick(target)`.
+- **No-effect notice.** After `click`, `rightClick`, `typeText` or `setValue`,
+  nostrings reads the window again silently and compares it with the last
+  read: the window's tree as a read prints it, its title, and the app's
+  windows. If they are the same, it looks once more after 300 ms (for apps
+  that update late), then prints one line:
+  `(no visible change: Fixture's window "Nostrings Fixture" reads the same after click #12 as before it. ...)`.
+  The input may have been dropped, or it changed something a read doesn't
+  show (a sound, another app, the caret). A change prints nothing extra.
+  `app.lastEffect` is `"changed"`, `"none"`, or `null` when the action was
+  not checked, and `actions.log` records a `noEffect` line. The check needs
+  a baseline: a plain `getAXState()` (printed or `{emit: false}`) or the
+  previous check, at most 60 s old. Any other action of this handle in
+  between (`pressKey`, `scroll`, a menu) drops the baseline, so the next
+  click is not checked; a script that never reads pays nothing. Not
+  checked: double clicks; clicks on text fields, web areas (they place the
+  caret, which a read doesn't show) or menu bar items; an element index
+  that the baseline read didn't hold (another window); typing into a
+  password field or into a field whose text a read cuts at
+  `ax.maxTextLength`; trees cut at `ax.maxNodes`; drawn screens (two
+  elements or fewer). `"changed"` means the window differs from the
+  baseline, which input from elsewhere (the user, another handle) can cause
+  too. It costs one silent tree read per checked action, two when nothing
+  changed; the latency has not been measured. `"effectCheck": false` in the
+  config turns it off. Unit-tested with fake backends; the `smoke --macos`
+  check and Android have not been run yet.
 - `app.pressKey(keys, {repeat})`. xdotool syntax: `Return`, `Tab`, `Escape`,
   `BackSpace`, `Delete`, `Up`, `Page_Down`, `F5`, `super+a`, `shift+Tab`,
   `super+c` (super is Cmd on macOS). Select all is `super+a` on macOS, where
@@ -218,6 +245,18 @@ windows).
   lands as given (`lastRoute` starts with `ax-insert`); it fails with
   `exact_unavailable` when no text element has focus. Click or `focus()` the
   field first. `setValue` also sets text exactly, replacing the whole value.
+- `app.typeSecret(name, {exact})` types a password or token the user named
+  under `secrets` in `~/.nostrings/config.json`, without its value passing
+  through your script or your context: the host reads it from an environment
+  variable or the macOS Keychain and types it. Click or `focus()` the
+  password field first. By default it goes only into a password field (Mac
+  `AXSecureTextField`, Android password input) of an app listed for that
+  secret; anything else fails with `not_secure_field` or `denied` and types
+  nothing. On Android it replaces the field's text. The value is replaced by `[secret <name>]` in every read, OCR
+  result, error and log line. If no secret fits, ask the user to add one
+  (see SECURITY.md#secrets); do not ask them to paste the password to you.
+  `{exact: true}` (macOS) inserts through accessibility as `typeText` does;
+  password fields may refuse it (`exact_unavailable`).
 - `app.scroll(target, dy = 3, {dx, foreground, window})` or
   `app.scroll(target, {dy, dx, foreground, window})`. Positive `dy` scrolls
   down, in lines (not pixels), at most 500 per axis per call; larger amounts
@@ -621,6 +660,73 @@ await clock.getAXState();
   connection, a private display, a tap on it), naming the vendor setting that
   usually blocks a failed probe;
   `nostrings smoke --android` runs an end-to-end check with a test app.
+
+## Errors and retries
+
+An error with a `code` also has `retry` and `hint`. `retry` says whether
+calling again is safe:
+
+- `safe`: nothing changed; the same call may work after a short wait.
+- `check_first`: the action may have happened, in whole or in part; read the
+  screen before repeating it, so it is not done twice.
+- `fix_first`: nothing changed, and the same call fails until the cause is
+  fixed (the hint says how).
+- `no`: don't retry. The user refused or stopped it, or the device can't
+  do it; ask the user or take another route.
+
+A script can branch on it (`catch (e) { if (e.retry === "safe") ... }`).
+An error a cell does not catch prints one more line under its message:
+`[stale_index] retry: fix_first. Read the tree again and use the new index.`
+A code not in this table counts as `check_first`. Errors without a code
+(syntax errors, `expect` failures, a script's own `throw`) have no `retry`.
+"Nothing changed" holds for the one backend request that failed. A call made
+of several steps (`choosePath`, `typeText` over several lines, foreground
+input that first brings the app forward) may have done earlier steps, so
+after a failed multi-step call, read before repeating it.
+
+| Code | Retry | Hint |
+|---|---|---|
+| `denied` | `no` | The user or the deny list refused this app. Don't retry; ask the user. |
+| `not_allowed` | `no` | The app is not on the allow list. Ask the user to run nostrings allow with the app's name. |
+| `needs_approval` | `no` | No dialog could ask the user. Ask them, then they run the command in the message. |
+| `stopped` | `no` | The user or a time limit stopped the call. Don't redo it unless the user asks. |
+| `cancelled` | `no` | The call was cancelled before it ran (Escape or Stop). Don't redo it unless the user asks. |
+| `open_on_phone` | `no` | The user has this app open on the phone. Nothing changed; ask them to close it, or use {foreground: true}. |
+| `open_in_other_session` | `no` | Another nostrings session has this app open. Wait for it to finish. |
+| `unsupported` | `no` | This device can't do this. Take another route. |
+| `hidden_unavailable` | `no` | Hidden screens need Android 14 or later. Use {foreground: true}. |
+| `not_visible` | `safe` | The app or element is not on screen (starting, closed, or scrolled away). Wait, app.activate() or scroll, then retry. |
+| `busy` | `safe` | An approval dialog is open or too many requests are queued. Retry once it clears. |
+| `activate_failed` | `safe` | Bringing an app forward twice does no harm. If it keeps failing, a modal dialog or another Space may be in the way. |
+| `background_unavailable` | `safe` | nostrings falls back to foreground input by itself. |
+| `background_unconfirmed` | `safe` | nostrings falls back to foreground input by itself. |
+| `locked` | `fix_first` | The screen is locked. Wait for the user to unlock it. |
+| `stale_index` | `fix_first` | Read the tree again and use the new index. |
+| `no_window` | `fix_first` | The window is gone or not capturable. Check app.windows() and pick another. |
+| `no_frame` | `fix_first` | The element is not on screen. Scroll it into view or use another element. |
+| `not_found` | `fix_first` | Nothing matched. Check the name (ui.apps()) or the query. |
+| `not_running` | `fix_first` | The app has quit. Open it again (app.activate()). |
+| `permission` | `fix_first` | An OS permission is missing. Run nostrings doctor and ask the user to grant it. |
+| `bad_key` | `fix_first` | Nothing was pressed. Fix the key name. |
+| `bad_request` | `fix_first` | Fix the arguments. |
+| `not_owned` | `fix_first` | That window belongs to another app. Use this app's window. |
+| `outside_app` | `fix_first` | Nothing was sent: another window covers that point. Raise this app's window or use another point. |
+| `other_space` | `fix_first` | The window is on another Space. app.activate() switches there. |
+| `label_only` | `fix_first` | Nothing was renamed. Follow the steps in the message. |
+| `phone_screen_only` | `fix_first` | This key acts on the phone's own screen. Use {foreground: true}. |
+| `not_secure_field` | `fix_first` | Nothing was typed. Click the password field (with the app in front) first. |
+| `no_file_panel` | `fix_first` | Nothing was typed. Open the file panel first. |
+| `go_to_folder_missing` | `fix_first` | No path was typed. Read the tree to see what the panel shows. |
+| `not_responding` | `check_first` | The app is busy or hung. Reads are safe to repeat after a wait; an action may still land, so read before repeating it. |
+| `action_failed` | `check_first` | Apps sometimes report a failure for an action that worked. Read before repeating it. |
+| `go_to_folder_failed` | `check_first` | The panel may be in another folder now. Read the tree before trying again. |
+| `file_panel_open` | `check_first` | The file may already be saved or chosen, or a prompt is showing. Read the tree first. |
+| `moved_to_phone_screen` | `check_first` | The app moved itself to the phone's screen. Read it before acting again. |
+| `exact_unavailable` | `check_first` | Text with several lines may be partly inserted. Read the field, focus a text field, or use typeText(). |
+| `timeout` | `check_first` | The call may still have run. Check its effect before repeating it. |
+| `app_function_error` | `check_first` | The app reported an error; it may have done part of the work. Check before repeating. |
+| `failed` | `check_first` | Unknown failure; the action may have happened. Read before repeating it. |
+| `error` | `check_first` | Unknown failure; the action may have happened. Read before repeating it. |
 
 ## Known limits
 

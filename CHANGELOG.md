@@ -14,6 +14,59 @@
   gets time to draw, and ListView's missing row count on API 34 to 36 is
   reported, not failed. The emulator workflow now runs API 37 and runs on
   pull requests that touch Android code. Details in docs/testing.md.
+- Errors say whether a retry is safe. Every coded error now carries
+  `e.retry` (`safe`, `check_first`, `fix_first` or `no`) and a one-line
+  `e.hint`, and an uncaught one prints `[code] retry: ... hint` under its
+  message, so an agent can tell a refused call (`stale_index`: nothing
+  happened, read again) from one that may already have acted
+  (`action_failed`, `not_responding`: read before repeating). The table is
+  in docs/api.md ("Errors and retries"); unknown codes count as
+  `check_first`. Unit-tested with a fake backend; the macOS and Android
+  backends are unchanged, since the hints are added in the script layer.
+
+- No-effect notice: after a `click`, `rightClick`, `typeText` or `setValue`,
+  nostrings reads the window again without printing it and compares it with
+  the last read. If nothing changed (checked twice, 300 ms apart), one line
+  says `(no visible change: ...)`, so an agent does not assume a dropped
+  click worked. `app.lastEffect` is `"changed"`, `"none"` or `null`, and
+  `actions.log` gets a `noEffect` line. It runs only after a plain read or
+  an earlier check (at most 60 s old), skips cases a read can't show
+  (double clicks, text-field and web-area clicks, menu bar items, password
+  fields, text cut at `ax.maxTextLength`, truncated trees, drawn screens),
+  and costs one silent tree read per checked action. `"effectCheck": false`
+  turns it off. The JS code is shared by macOS and Android; unit-tested
+  with fake backends only, the `smoke --macos` check and Android are not
+  yet run.
+- `app.typeSecret(name)` types a password or token without it entering the
+  agent's context. Secrets are named in the config under `secrets`, each
+  read from an environment variable or the macOS Keychain and limited to the
+  apps listed for it. The script sends only the name; the host reads the
+  value and Nostrings Helper (or the Android server) types it only into a
+  password field of a listed app, checked right before typing, unless the
+  entry sets `"anyField": true`. Every reply, error and action log line has
+  the value replaced by `[secret <name>]`. Values must be 8+ characters on
+  one line; low-entropy secrets and listed browsers have limits described
+  in SECURITY.md#secrets. The
+  helper changed: run `nostrings setup`. Unit-tested and type-checked in CI;
+  the new `smoke --macos` checks have not yet run on a Mac, and the Android
+  path is not yet run on a device.
+
+- Config typos are no longer ignored. A word setting outside its choices
+  (`"input": "fg"`, `"screenshot": {"format": "jpg"}`, `androidScreen`) or a
+  value of the wrong type or out of range (`"cursor": "false"`,
+  `"timeoutMs": 0`) is now an error naming the
+  key and what it takes; before, `input` and `screenshot.format` quietly
+  fell back to the default. Unknown keys are ignored with a warning and a
+  did-you-mean hint (`ax.maxnodes (did you mean ax.maxNodes?)`), shown in
+  the first script result of a session, by `nostrings config` and by
+  `nostrings doctor`. `getScreenshot({format: "jpg"})` and
+  `ui.screenshot()` throw instead of returning a PNG. A config with a
+  wrong-type value that happened to work before now fails; the message
+  says which key to fix.
+- `ax.outlineAbove` (default 250) is now in the defaults, so
+  `nostrings config` shows it, and `docs/cli.md` documents it along with
+  `androidScreen`, `androidSettleMs`, `nostrings conformance`,
+  `smoke --android` and every CLI flag.
 - macOS focus guard: giving focus back now checks for about 300 ms that the
   user's app is in front and sets it again if not. One set could lose to the app's activation still
   in progress, which left the app in front although the guard reported a
