@@ -1562,11 +1562,42 @@ function describeQuery(query) {
   return `{${Object.entries(query).map(([k, v]) => `${k}: ${show(v)}`).join(", ")}}`;
 }
 
+// The keys a find() query can hold. Any other key is an error, not ignored:
+// an ignored typo ({lable: "Save"}) would match the first element and let
+// expect() pass on the wrong one.
+const QUERY_KEYS = ["role", "label", "id", "value", "text", "focused", "selected", "disabled", "settable"];
+const QUERY_ALIASES = { name: "label", title: "label", type: "role", placeholder: "text", desc: "text", description: "text", checked: "selected", enabled: "disabled" };
+const QUERY_OPTIONS = ["all", "window", "timeout", "gone", "message", "container", "dy", "max"];
+
+function checkQueryKeys(q) {
+  if (typeof q !== "object") throw new TypeError(`A query is a string, a RegExp or an object, not ${typeof q}`);
+  const bad = Object.keys(q).filter((k) => !QUERY_KEYS.includes(k));
+  if (!bad.length) return;
+  const hint = (k) => {
+    if (QUERY_OPTIONS.includes(k)) return ` (${k} is an option: pass it in the second argument)`;
+    if (QUERY_ALIASES[k]) return k === "enabled" ? " (did you mean disabled: false?)" : ` (did you mean ${QUERY_ALIASES[k]}?)`;
+    const near = QUERY_KEYS.map((w) => [w, editDistance(k.toLowerCase(), w)]).sort((a, b) => a[1] - b[1])[0];
+    return near[1] <= 2 ? ` (did you mean ${near[0]}?)` : "";
+  };
+  throw new Error(`Unknown query key${bad.length > 1 ? "s" : ""}: ${bad.map((k) => k + hint(k)).join(", ")}. A query takes ${QUERY_KEYS.join(", ")}`);
+}
+
+function editDistance(a, b) {
+  let row = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    row = next;
+  }
+  return row[b.length];
+}
+
 // A find() query as a predicate over nodes() records. Scripts run in their
 // own realm, so their RegExps fail `instanceof`.
 function matcher(query) {
   const isRegExp = (v) => Object.prototype.toString.call(v) === "[object RegExp]";
   const q = typeof query === "string" || isRegExp(query) ? { text: query } : (query ?? {});
+  checkQueryKeys(q);
   const test = (want, have) => {
     if (want == null) return true;
     if (have == null) return false;
