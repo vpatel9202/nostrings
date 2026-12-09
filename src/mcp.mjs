@@ -58,7 +58,12 @@ export function serveMcp({ input = process.stdin, output = process.stdout } = {}
     if (typeof args?.code !== "string" || !args.code.trim()) {
       return { content: [{ type: "text", text: "js needs non-empty code" }], isError: true };
     }
-    let timeoutMs = loadConfig().timeoutMs;
+    let timeoutMs;
+    try {
+      timeoutMs = loadConfig().timeoutMs;
+    } catch (error) {
+      return { content: [{ type: "text", text: error.message }], isError: true };
+    }
     if (args.timeout_ms !== undefined && args.timeout_ms !== null) {
       try {
         timeoutMs = parseTimeoutMs(args.timeout_ms);

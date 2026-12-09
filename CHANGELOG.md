@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- Config typos are no longer ignored. A word setting outside its choices
+  (`"input": "fg"`, `"screenshot": {"format": "jpg"}`, `androidScreen`) or a
+  value of the wrong type or out of range (`"cursor": "false"`,
+  `"timeoutMs": 0`) is now an error naming the
+  key and what it takes; before, `input` and `screenshot.format` quietly
+  fell back to the default. Unknown keys are ignored with a warning and a
+  did-you-mean hint (`ax.maxnodes (did you mean ax.maxNodes?)`), shown in
+  the first script result of a session, by `nostrings config` and by
+  `nostrings doctor`. `getScreenshot({format: "jpg"})` and
+  `ui.screenshot()` throw instead of returning a PNG. A config with a
+  wrong-type value that happened to work before now fails; the message
+  says which key to fix.
+- `ax.outlineAbove` (default 250) is now in the defaults, so
+  `nostrings config` shows it, and `docs/cli.md` documents it along with
+  `androidScreen`, `androidSettleMs`, `nostrings conformance`,
+  `smoke --android` and every CLI flag.
 - macOS focus guard: giving focus back now checks for about 300 ms that the
   user's app is in front and sets it again if not. One set could lose to the app's activation still
   in progress, which left the app in front although the guard reported a
