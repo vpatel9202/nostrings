@@ -311,6 +311,14 @@ Everything here works on the background route unless it says foreground.
   so it is not mistaken for a windowless app or one on another Space. Wait
   and retry; quit it if it stays stuck. (`app.menu()` on a hung app still
   fails with its own menu-bar error.)
+- On a locked Mac (or while another user's session is on screen), reads,
+  screenshots and actions fail at once with `locked` and a message saying
+  the screen is locked; nothing is typed or clicked, and no approval dialog
+  opens behind the lock screen. Where synthetic keys and clicks go behind
+  the lock screen is untested, and the password field is one candidate, so
+  nostrings does not try. Unlock the Mac and run the cell again. `nostrings doctor`
+  warns while the Mac is locked. Not yet verified on a locked Mac (unit
+  tests and a Swift type check only).
 - SwiftUI controls (toggles, pickers, sliders, steppers, menus, lists) read
   and act like AppKit ones.
 - Chromium browsers and Electron apps (Chrome, VS Code, Slack...) build their

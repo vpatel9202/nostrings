@@ -2785,7 +2785,35 @@ func requireOwnWindow(_ params: [String: Any]) throws {
     if owner != pid { throw HelperError("Window \(windowId) belongs to another app; a screenshot captures only the approved app's own windows.", code: "not_owned") }
 }
 
+// MARK: - Locked screen
+//
+// Behind the lock screen, synthetic keys and clicks may land in the
+// password field and screenshots may show the lock screen, so GUI methods fail
+// fast with `locked` instead of acting blind or waiting on an approval
+// dialog nobody can see. Methods that need no approval (ping, listApps,
+// displays...) still work. CGSSessionScreenIsLocked is undocumented but long
+// used (Jamf, MDM scripts); if a macOS drops it, the check reads "unlocked"
+// and nothing changes. kCGSessionOnConsoleKey (its key string is
+// "kCGSSessionOnConsoleKey") is public: false when another
+// user's session is in front (fast user switching).
+func screenLockState() -> String? {
+    guard let session = CGSessionCopyCurrentDictionary() as? [String: Any] else { return nil }
+    if (session["CGSSessionScreenIsLocked"] as? Bool) == true { return "locked" }
+    if (session["kCGSSessionOnConsoleKey"] as? Bool) == false { return "away" }
+    return nil
+}
+
+func requireUnlocked(_ method: String) throws {
+    if ungatedMethods.contains(method) { return }
+    switch screenLockState() {
+    case "locked": throw HelperError("The Mac's screen is locked. Unlock it to read or act on apps; nothing was sent.", code: "locked")
+    case "away": throw HelperError("Another user's session is on screen (fast user switching). Switch back to this user to read or act on apps; nothing was sent.", code: "locked")
+    default: return
+    }
+}
+
 func dispatch(_ connection: Connection, _ method: String, _ params: [String: Any]) throws -> Any {
+    try requireUnlocked(method)
     try gate(connection, method, params)
     try requireInsideApp(method, params)
     if method == "screenshot" { try requireOwnWindow(params) }
@@ -2793,7 +2821,7 @@ func dispatch(_ connection: Connection, _ method: String, _ params: [String: Any
     case "hello":
         connection.client = params.string("client") ?? connection.client
         return ["version": helperVersion, "platform": "macos", "pid": Int(getpid())]
-    case "ping": return ["version": helperVersion, "platform": "macos", "pid": Int(getpid()), "background": SkyLight.capabilities]
+    case "ping": return ["version": helperVersion, "platform": "macos", "pid": Int(getpid()), "background": SkyLight.capabilities, "locked": screenLockState() != nil]
     case "permissions": return permissions(params)
     case "listApps": return listApps()
     case "resolveApp": return try resolveApp(params.string("query") ?? "")
