@@ -16,13 +16,13 @@ mk 2 task "iOS Simulator: drive iOS apps through Simulator.app's accessibility t
 
 **Done when:** a short report in docs/internal/ says which actions work and what a backend would need; follow-up beads filed. See docs/competitors.md."
 
-mk 2 feature "Windows backend (UI Automation)" \
+mk 2 epic "Windows backend (UI Automation)" \
 "**What:** Windows is the most common platform gap: agent-desktop, cua-driver, Codex computer use, Windows-MCP (~7k stars), Terminator, Microsoft UFO, munim-computer-use. The plan is in docs/roadmap.md (PowerShell helper, UIA, SendInput/PostMessage, PrintWindow).
 
 **Done when:** a Windows backend passes the backend conformance check and a smoke set on a Windows machine, docs updated. Split into phases before starting. See docs/competitors.md."
 
 mk 2 feature "Report when an action had no visible effect" \
-"**What:** computer-use-mcp re-reads the target after each mutating action and reports success, effect_not_verified, unsupported, or ambiguous (https://github.com/minghinmatthewlam/computer-use-mcp). nostrings actions return without saying whether anything changed, so an agent spends a read (or a round trip) to find out that a background click was dropped.
+"**What:** computer-use-mcp re-reads the target after each mutating action and reports success, effect_not_verified, unsupported, or ambiguous (https://github.com/minghinmatthewlam/computer-use-mcp). nostrings actions return without saying whether anything changed, so if a background click is ever dropped, the agent only learns it from a later read. Current mitigations: \`app.expect()\` and \`lastRoute\`.
 
 **Idea:** after press/click/typeText/setValue, compare a cheap fingerprint of the target (and window) and add a one-line notice only when nothing changed. Must not add a read to calls that didn't need one (docs/roadmap.md: 'Not doing').
 
@@ -35,8 +35,8 @@ mk 2 feature "Type a secret the model never sees" \
 
 **Done when:** a smoke check types a Keychain item into the fixture's secure field; the value appears in no cell output, log, or error; SECURITY.md and docs/api.md updated."
 
-mk 2 feature "Record a window to video or GIF during a script" \
-"**What:** mobile-mcp, ios-simulator-mcp, appium-mcp, native-devtools-mcp, and cua can record the screen. nostrings can only take stills, so demos and bug evidence (standing rule 8: capture GIFs in the same run) need a separate tool.
+mk 3 feature "Record a window to video or GIF during a script" \
+"**What:** mobile-mcp, ios-simulator-mcp, appium-mcp, native-devtools-mcp, and cua can record the screen. nostrings can only take stills, so demos and bug evidence need a separate tool.
 
 **Idea:** \`app.record({path})\` / \`stop()\` using ScreenCaptureKit on the target window (macOS) and \`screenrecord\` on the session's display (Android), with GIF export.
 
@@ -77,11 +77,11 @@ mk 3 feature "Record a user demonstration into a saved script" \
 **Done when:** recording a Calculator sum produces a script that reruns with \`nostrings script\`; docs updated."
 
 mk 3 task "Locked use: keep working while the Mac is locked?" \
-"**What:** Codex computer use and open-computer-use can keep running on a locked Mac (Codex installs an authorization plug-in and briefly unlocks for trusted turns). nostrings now fails fast with \`locked\` (PR #78). Supporting it is a real security tradeoff and touches the maintainer's Mac, so it needs the maintainer's decision before any work (standing rule 3).
+"**What:** Codex computer use and open-computer-use can keep running on a locked Mac (Codex installs an authorization plug-in and briefly unlocks for trusted turns). nostrings now fails fast with \`locked\` (PR #78). Supporting it is a real security tradeoff and touches the maintainer's Mac, so it needs the maintainer's decision before any work.
 
 **Done when:** decided and recorded here; if yes, file the implementation bead."
 
-mk 4 feature "Errors say whether a retry is safe" \
+mk 2 feature "Errors say whether a retry is safe" \
 "**What:** agent-desktop errors carry error.disposition.retry (safe or not). nostrings error codes (not_responding, locked, stale_index, ...) leave the agent to guess whether a repeat could double an action. Add a retry hint to the error text for each code.
 
 **Done when:** every documented error code has a retry hint in docs/api.md and in the thrown message; unit test."
