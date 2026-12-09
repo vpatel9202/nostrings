@@ -3,7 +3,7 @@
 // Every action goes through ctx, which owns output, the abort flag, and the
 // audit log. Reads (getAXState, getScreenshot) emit into the result by
 // default; pass {emit: false} to only get the return value.
-import { diffTrees, formatTree, nodeRecord, outlineTree } from "./axformat.mjs";
+import { actionName, diffTrees, formatTree, nodeRecord, outlineTree } from "./axformat.mjs";
 import { center, toImage, toScreen, viewFor } from "./geometry.mjs";
 import { createHash } from "node:crypto";
 import { parseKeys } from "./keys.mjs";
@@ -1295,11 +1295,14 @@ export class App {
     return actions;
   }
 
+  // Matches the raw name ("AXIncrement"), the read's name ("increment"), or a
+  // custom action's title ("Archive" for macOS's "Name:Archive\nTarget:...").
   async performSecondaryAction(index, action) {
     const actions = await this.listActions(index);
-    const wanted = String(action).toLowerCase().replace(/\s+/g, "");
-    const match = actions.find((a) => a.toLowerCase().replace(/^ax/, "").replace(/\s+/g, "") === wanted.replace(/^ax/, ""));
-    if (!match) throw new Error(`Element ${index} has no action "${action}". It has: ${actions.join(", ") || "none"}`);
+    const key = (s) => String(s).toLowerCase().replace(/\s+/g, "").replace(/^ax/, "");
+    const wanted = key(action);
+    const match = actions.find((a) => key(a) === wanted) ?? actions.find((a) => key(actionName(a)) === wanted);
+    if (!match) throw new Error(`Element ${index} has no action "${action}". It has: ${actions.map((a) => JSON.stringify(actionName(a))).join(", ") || "none"}`);
     return this.#act("performAction", { target: `#${index}`, action: match }, () =>
       this.#call("performAction", { index, action: match, ...this.#guard() }).then((r) => { this.#axRoute(r); }),
     );

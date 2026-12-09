@@ -56,6 +56,10 @@ await clock.getAXState();
 - **Background by default.** Keys, clicks, drags and scrolls reach the app
   while you keep working in another one. On Android 14+ apps run on a hidden
   screen, so the phone's own screen is left alone.
+- **Hidden actions, one call.** Row actions that apps tuck behind swipes and
+  hover buttons (archive, flag, delete) are accessibility actions. Reads list
+  them by name and `app.performSecondaryAction(i, "Archive")` runs them, with
+  no right-click menu or screenshot to find the button.
 - **Mac and phone in one script.** A script can read a code from the phone's
   notifications and type it into a Mac app, with variables shared between
   the two.
