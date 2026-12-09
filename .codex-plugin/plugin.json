@@ -1,0 +1,48 @@
+{
+  "name": "nostrings",
+  "version": "0.7.0",
+  "description": "Computer use on your Mac and Android phone: one JavaScript call per step, accessibility diffs instead of screenshots, input in the background.",
+  "author": {
+    "name": "Vash Patel",
+    "url": "https://github.com/vpatel9202"
+  },
+  "homepage": "https://github.com/vpatel9202/nostrings#readme",
+  "repository": "https://github.com/vpatel9202/nostrings",
+  "license": "MIT",
+  "keywords": [
+    "computer-use",
+    "macos",
+    "android",
+    "accessibility",
+    "automation",
+    "mcp"
+  ],
+  "skills": "./skills/",
+  "mcpServers": {
+    "nostrings": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "nostrings@0.7.0",
+        "mcp"
+      ]
+    }
+  },
+  "interface": {
+    "displayName": "nostrings",
+    "shortDescription": "Drive Mac apps and Android phones from a persistent JavaScript session",
+    "longDescription": "Your agent writes a few lines of JavaScript per step to drive Mac apps and an Android phone. Reads are accessibility trees as text diffs, not screenshots, and input reaches apps in the background so your mouse, keyboard and screen stay yours.",
+    "developerName": "Vash Patel",
+    "category": "Coding",
+    "capabilities": [
+      "Interactive",
+      "Read",
+      "Write"
+    ],
+    "websiteURL": "https://github.com/vpatel9202/nostrings",
+    "defaultPrompt": [
+      "Use nostrings to open Calculator, work out 1234 * 5678, and tell me the result.",
+      "Use nostrings to open Clock on my phone and read the alarms."
+    ]
+  }
+}

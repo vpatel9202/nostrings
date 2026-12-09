@@ -112,3 +112,11 @@ call fails with "denied", tell the user what you need and why;
 do not look for a way around it. If a result starts with "Stopped:" (the user
 switched away or pressed Escape), stop GUI work and ask before continuing. Call `js_reset` when the session is
 stuck or a binding should be dropped.
+
+First run on a Mac: if a call fails with "Nostrings Helper is missing", the
+one-time setup has not run. It builds a small helper app and asks the user to
+grant Accessibility and Screen Recording in System Settings, so the user has
+to be at the Mac. Ask them to run `npx -y nostrings@<version> setup` in a
+terminal, with the version of the plugin's MCP server (`nostrings setup` if
+they installed nostrings globally instead), then retry. Android needs no
+setup, only a device in `adb devices`.

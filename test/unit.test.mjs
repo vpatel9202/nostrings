@@ -1842,6 +1842,26 @@ test("a hung app reads as not_responding, not as on another Space (ns-twb)", asy
   assert.match(await app.getAXState({ emit: false }), /notes\.txt/);
 });
 
+test("plugin manifests agree with package.json and point at the bundled skill", async () => {
+  const fs = await import("node:fs");
+  const root = new URL("..", import.meta.url);
+  const json = (p) => JSON.parse(fs.readFileSync(new URL(p, root), "utf8"));
+  const { version } = json("package.json");
+  const want = ["-y", `nostrings@${version}`, "mcp"];
+  for (const p of [".claude-plugin/plugin.json", ".codex-plugin/plugin.json", ".antigravity-plugin/plugin.json"]) {
+    const m = json(p);
+    assert.equal(m.name, "nostrings", p);
+    assert.equal(m.version, version, p);
+  }
+  for (const p of [".claude-plugin/plugin.json", ".codex-plugin/plugin.json", "mcp_config.json"]) {
+    assert.deepEqual(json(p).mcpServers.nostrings, { command: "npx", args: want }, p);
+  }
+  assert.ok(fs.existsSync(new URL("skills/nostrings/SKILL.md", root)));
+  // Both marketplaces list the repo root as the one plugin.
+  assert.deepEqual(json(".claude-plugin/marketplace.json").plugins.map((p) => [p.name, p.source]), [["nostrings", "./"]]);
+  assert.deepEqual(json(".agents/plugins/marketplace.json").plugins.map((p) => [p.name, p.source.path]), [["nostrings", "./"]]);
+});
+
 test("a locked Mac: the helper's locked error reaches the script unchanged, not as other_space", async () => {
   const { createApi } = await import("../src/api.mjs");
   const asked = [];

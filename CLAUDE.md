@@ -102,7 +102,9 @@ which apps need a dialog. More in docs/design.md.
 - Never fire two macOS privacy prompts at once; macOS drops the second.
 - Releases: `npm run version:bump X.Y.Z`, commit "Release X.Y.Z: ...", tag
   `vX.Y.Z`, push; CI publishes npm (trusted publishing), the MCP Registry and
-  the GitHub release.
+  the GitHub release. The plugins install from main and pin
+  `nostrings@X.Y.Z`, so until npm serves the new version (a few minutes)
+  plugin installs fail: push the tag with the bump commit, not later.
 
 ## graphify
 
