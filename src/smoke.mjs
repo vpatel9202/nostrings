@@ -349,7 +349,7 @@ await fx.click((await fx.find({ role: "button", label: "Web screen" })).index);
 let heading, link, greet, failedTree;
 try {
 // A cold WebView on a slow emulator can take several seconds to draw.
-heading = (await fx.expect({ role: "heading" }, { timeout: 10000 }).catch(() => null))?.label;
+heading = (await fx.expect({ role: "heading" }, { timeout: 20000 }).catch(() => null))?.label;
 await fx.click((await fx.find({ role: "link" })).index);
 // The output line, by its text: older WebViews expose no HTML ids.
 const out = async () => (await fx.find({ role: "text", label: /^(nothing yet|link tapped|hello)/ }))?.label;

@@ -1,11 +1,15 @@
 name: android-emulator
 # The Android smoke tests (one session and two at once) on x86_64 emulators,
-# on Linux runners with KVM. Runs by
-# hand for now.
+# on Linux runners with KVM: on pull requests that touch Android code, and by
+# hand (`gh workflow run android-emulator.yml`).
 on:
-  # By hand until the known emulator failures are fixed (bead: smoke --android
-  # fails on API 35 and 37); then on pull requests that touch Android code.
   workflow_dispatch:
+  pull_request:
+    paths:
+      - native/android/**
+      - src/backends/android.mjs
+      - src/smoke.mjs
+      - .github/workflows/android-emulator.yml
 jobs:
   smoke:
     strategy:
@@ -14,9 +18,6 @@ jobs:
         api: [34, 35, 36, "37.0"]
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    # Informational until the known emulator failures are fixed (web typing of
-    # non-ASCII text, phone-screen launches on API 35): see docs/testing.md.
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

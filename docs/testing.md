@@ -439,6 +439,40 @@ network-isolated" warning before the result; the check now skips warning
 lines. Until those two are fixed the workflow runs only when started by
 hand (`gh workflow run android-emulator.yml`).
 
+### Emulator CI, 2026-12-09
+
+The failures above (bead ns-0bq.6) reproduced on the CI emulators and were
+fixed; `.github/workflows/android-emulator.yml` now also runs API 37
+(`system-images;android-37.0;google_apis;x86_64`), runs on pull requests that
+touch Android code, and is no longer informational. A failing check leaves
+what it saw in `$NOSTRINGS_SMOKE_DUMP` (the web screen's tree, raw display-0
+captures); the workflow prints it and uploads it as an artifact. Causes:
+- Web typing of `é 😀 日本`: the WebView took the set-text action but applied
+  it after the server's single 60 ms re-check, so typing fell through to key
+  events, which have no key for those characters. (For ASCII text the same
+  race would have typed it twice.) The server now re-checks for up to 1 s.
+- "The phone's screen did not change": the single-session smoke parked
+  display 0 on the Files app, whose empty state drew late (the
+  "No items" art appeared between the two captures on API 36) and, on API
+  37, re-rendered its text a few pixels differently. It now parks on
+  Settings > About and waits for two equal captures, as the two-session
+  smoke already did, then goes to the home screen before the phone-screen
+  checks (Settings is ask-first; one check's action asked for approval).
+- The list's row count (new with table counts, #77): ListView on API 34, 35
+  and 36 reports a row and column count of -1 (AOSP change "Use -1 for
+  ListView CollectionInfo"), so reads show no count there; API 37 reports
+  200. The smoke prints an `info` line instead of failing on 34 to 36.
+- On API 36 the fixture's WebView renderer crashed once per boot
+  (`Renderer process crash detected (code -1)`, no low-memory kill in
+  logcat), which by default takes the app down with it. The fixture now
+  reloads the page, and the smoke waits up to 20 s for the page's heading.
+- The `{foreground: true}` and `moved_to_phone_screen` failures from the
+  2026-11-24 Mac run did not reproduce in any CI run.
+
+Results (one session, then two at once, same boot): API 34, 35 and 37 passed
+every check in 3 runs in a row; API 36 passed in 1 of 3 before the 20 s
+page wait, failing only "web content reads" after the renderer crash.
+
 ### Android support matrix
 
 What has run, per device and Android version. Hidden-screen sessions need
