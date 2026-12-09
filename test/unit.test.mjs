@@ -2261,3 +2261,11 @@ test("runner: a backend error carries retry and hint, and an uncaught one prints
     }
   });
 });
+
+test("errors: a code named like an Object.prototype key does not throw", async () => {
+  const { withRetry, retryLine } = await import("../src/errors.mjs");
+  for (const code of ["constructor", "toString", "__proto__", "hasOwnProperty"]) {
+    assert.equal(withRetry(Object.assign(new Error("x"), { code })).retry, "check_first");
+    assert.match(retryLine(Object.assign(new Error("x"), { code })), /retry: check_first/);
+  }
+});
