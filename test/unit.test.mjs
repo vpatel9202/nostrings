@@ -1841,3 +1841,30 @@ test("a hung app reads as not_responding, not as on another Space (ns-twb)", asy
   hung = false;
   assert.match(await app.getAXState({ emit: false }), /notes\.txt/);
 });
+
+test("a locked Mac: the helper's locked error reaches the script unchanged, not as other_space", async () => {
+  const { createApi } = await import("../src/api.mjs");
+  const asked = [];
+  let locked = true;
+  const lockedError = () => Object.assign(new Error("The Mac's screen is locked. Unlock it to read or act on apps; nothing was sent."), { code: "locked" });
+  const backend = {
+    platform: "macos",
+    async request(method) {
+      asked.push(method);
+      // The helper exempts methods that need no approval (resolveApp, ping...).
+      if (method === "resolveApp") return { name: "Calculator", bundleId: "com.apple.calculator", pid: 7, running: true };
+      if (locked) throw lockedError();
+      if (method === "windows") return [{ index: 0, windowId: 9, title: "Calculator", frame: [0, 0, 300, 400], scale: 1, focused: true, main: true }];
+      if (method === "axTree") return { window: { windowId: 9, title: "Calculator" }, nodes: [{ i: 1, d: 0, role: "AXWindow", title: "Calculator", frame: [0, 0, 300, 400] }] };
+      throw new Error(`unexpected ${method}`);
+    },
+  };
+  const config = { ax: { maxNodes: 800, maxDepth: 40, maxTextLength: 160 }, screenshot: {}, log: {} };
+  const ui = createApi({ backend, config, checkAbort() {}, log() {}, out: { text() {} } });
+  const app = await ui.getApp("Calculator");
+  await assert.rejects(app.getAXState({ emit: false }), (e) => e.code === "locked" && /screen is locked/.test(e.message));
+  await assert.rejects(app.typeText("2+2="), (e) => e.code === "locked");
+  assert.ok(!asked.includes("otherSpaceWindows"), "a locked Mac is not reported as another Space");
+  locked = false;
+  assert.match(await app.getAXState({ emit: false }), /Calculator/);
+});

@@ -117,6 +117,7 @@ async function doctor(flags) {
       try {
         const ping = await backend.request("ping");
         check(true, `Helper running (pid ${ping.pid}, v${ping.version})`);
+        if (ping.locked) add("warn", "The Mac's screen is locked (or another user is on screen): reads and actions fail with `locked` until it is unlocked");
         const bg = ping.background ?? {};
         const bgOk = bg.postEventRecord && bg.setIntegerField && bg.processSerialNumber;
         if (bgOk) add("ok", "Background input available (apps stay in the background)");
