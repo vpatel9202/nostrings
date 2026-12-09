@@ -201,11 +201,17 @@ test("a background Escape leaves focus alone without a menu, with one focused, o
 // A macOS app for choosePath: `stage` is what the window shows (none, an
 // alert sheet, an open or save panel), and Go to Folder opens and closes on
 // keys unless `goTo` says otherwise. Records every call.
-function panelApp({ stage = "save", goTo = "works", closes = true } = {}) {
+function panelApp({ stage = "save", goTo = "works", closes = true, readFails = false } = {}) {
   const calls = [];
   const state = { stage, goToOpen: false };
   const panelNodes = () => {
-    const base = [{ i: 0, d: 0, role: "AXWindow", subrole: "AXStandardWindow", title: "Doc", frame: [0, 0, 400, 300] }, { i: 1, d: 1, role: "AXTextArea", desc: "Body" }];
+    if (state.stage === "modal") {
+      const nodes = [{ i: 0, d: 0, role: "AXWindow", subrole: "AXSystemDialog", title: "Open" }, { i: 1, d: 1, role: "AXBrowser" }];
+      if (state.goToOpen) nodes.push({ i: 2, d: 1, role: "AXSheet" }, { i: 3, d: 2, role: "AXTextField", value: "~/" });
+      return nodes;
+    }
+    const base = [{ i: 0, d: 0, role: "AXWindow", subrole: "AXStandardWindow", title: "Doc", frame: [0, 0, 400, 300] }, { i: 1, d: 1, role: "AXTextArea", desc: "Body" }, { i: 9, d: 1, role: "AXOutline", desc: "Files in the document" }];
+    if (state.stage === "username") base.push({ i: 2, d: 1, role: "AXSheet" }, { i: 3, d: 2, role: "AXTextField", desc: "Username" }, { i: 4, d: 2, role: "AXButton", title: "OK" });
     if (state.stage === "alert") base.push({ i: 2, d: 1, role: "AXSheet" }, { i: 3, d: 2, role: "AXStaticText", value: "Replace?" }, { i: 4, d: 2, role: "AXButton", title: "Cancel" });
     if (state.stage === "open" || state.stage === "save") {
       base.push({ i: 2, d: 1, role: "AXSheet" });
@@ -226,8 +232,11 @@ function panelApp({ stage = "save", goTo = "works", closes = true } = {}) {
       platform: "macos",
       async request(method, params) {
         calls.push([method, params]);
-        if (method === "windows") return [{ index: 0, windowId: 7, frame: [0, 0, 400, 300], scale: 2, title: "Doc", focused: true }];
-        if (method === "axTree") return { window: { title: "Doc", windowId: 7 }, nodes: panelNodes() };
+        if (method === "windows") return [{ index: 0, windowId: 7, frame: [0, 0, 400, 300], scale: 2, title: "Doc", focused: true, subrole: state.stage === "modal" ? "AXSystemDialog" : "AXStandardWindow" }];
+        if (method === "axTree") {
+          if (readFails && state.goToOpen) throw Object.assign(new Error("helper gone"), { code: "helper_died" });
+          return { window: { title: "Doc", windowId: 7 }, nodes: panelNodes() };
+        }
         if (method === "activate" || method === "setValue" || method === "type") return {};
         if (method === "isActive") return { active: true };
         if (method === "keys") {
@@ -255,10 +264,15 @@ test("filePanel finds open and save panels but not alerts, custom sheets or a ba
   assert.equal(filePanel([win, { index: 1, depth: 1, role: "sheet" }, { index: 2, depth: 2, role: "browser" }]).panel.index, 1);
   assert.equal(filePanel([win, { index: 1, depth: 1, role: "sheet" }, { index: 2, depth: 2, role: "text field", label: "Save As:" }]).inside.length, 2);
   assert.equal(filePanel([{ index: 0, depth: 0, role: "dialog" }, { index: 1, depth: 1, role: "outline" }]).panel.index, 0);
+  // A standard window with a file list is a document, not a panel, unless the caller says its window is one.
+  assert.equal(filePanel([win, { index: 1, depth: 1, role: "outline" }]), null);
+  assert.equal(filePanel([win, { index: 1, depth: 1, role: "outline" }], { rootIsPanel: true }).panel.index, 0);
+  assert.equal(filePanel([win, { index: 1, depth: 1, role: "sheet" }, { index: 2, depth: 2, role: "text field", label: "Username" }]), null);
 });
 
 test("choosePath with no panel, or only an alert, throws and sends no keys", async () => {
-  for (const stage of ["none", "alert"]) {
+  // "none" has an outline in the document window: not a panel.
+  for (const stage of ["none", "alert", "username"]) {
     const { app, calls } = panelApp({ stage });
     await assert.rejects(app.choosePath("/tmp/x.txt"), (e) => e.code === "no_file_panel" && /no open or save panel/.test(e.message));
     assert.deepEqual(calls.filter(([m]) => ["keys", "type", "setValue", "activate"].includes(m)), [], stage);
@@ -267,7 +281,7 @@ test("choosePath with no panel, or only an alert, throws and sends no keys", asy
 
 test("choosePath waits for Go to Folder, types, confirms and sees the panel close", async (t) => {
   const saved = { ...choosePathTiming };
-  Object.assign(choosePathTiming, { settle: 0, poll: 5, suggestions: 0, goToOpen: 200, goToClose: 200, panelClose: 200 });
+  Object.assign(choosePathTiming, { settle: 0, poll: 5, suggestions: 0, navigate: 0, goToOpen: 200, goToClose: 200, panelClose: 200 });
   t.after(() => Object.assign(choosePathTiming, saved));
   const { app, calls, state } = panelApp({ stage: "save" });
   await app.choosePath("/tmp/dir/named.txt");
@@ -284,17 +298,24 @@ test("choosePath waits for Go to Folder, types, confirms and sees the panel clos
   assert.equal(open.state.stage, "open");
   assert.ok(!open.calls.some(([m]) => m === "setValue"));
   assert.equal(open.calls.find(([m]) => m === "type")[1].text, "/tmp/pick-me.txt");
+
+  // An app-modal panel is its own window (not a sheet) with a non-standard subrole.
+  const modal = panelApp({ stage: "modal" });
+  await modal.app.choosePath("/tmp/pick-me.txt");
+  assert.equal(modal.state.stage, "none");
 });
 
 test("choosePath throws when Go to Folder never opens, stays open, or the panel stays open", async (t) => {
   const saved = { ...choosePathTiming };
-  Object.assign(choosePathTiming, { settle: 0, poll: 5, suggestions: 0, goToOpen: 60, goToClose: 60, panelClose: 60 });
+  Object.assign(choosePathTiming, { settle: 0, poll: 5, suggestions: 0, navigate: 0, goToOpen: 60, goToClose: 60, panelClose: 60 });
   t.after(() => Object.assign(choosePathTiming, saved));
   const never = panelApp({ goTo: "never" });
   await assert.rejects(never.app.choosePath("/tmp/x.txt"), (e) => e.code === "go_to_folder_missing");
   assert.ok(!never.calls.some(([m]) => m === "type"), "typed with no Go to Folder field");
   await assert.rejects(panelApp({ goTo: "stuck" }).app.choosePath("/nope/x.txt"), (e) => e.code === "go_to_folder_failed");
   await assert.rejects(panelApp({ closes: false }).app.choosePath("/tmp/x.txt"), (e) => e.code === "file_panel_open");
+  // A read that keeps failing is thrown, not taken as the field or panel closing.
+  await assert.rejects(panelApp({ readFails: true }).app.choosePath("/tmp/x.txt"), (e) => e.code === "helper_died");
 });
 
 test("a silent read does not move the diff baseline", async () => {

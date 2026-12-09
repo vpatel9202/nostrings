@@ -158,20 +158,22 @@ export function findWindow(windows, window) {
 }
 
 // choosePath waits, in ms. Exported so unit tests can shorten them.
-export const choosePathTiming = { settle: 300, poll: 150, goToOpen: 3000, suggestions: 1300, goToClose: 3000, panelClose: 3000 };
+export const choosePathTiming = { settle: 300, poll: 150, goToOpen: 3000, suggestions: 1300, goToClose: 3000, navigate: 1000, panelClose: 3000 };
 
 // Roles that list files: a file panel has one (list, columns, icons, the
 // sidebar). Alerts and custom sheets have none.
 const FILE_LIST_ROLES = new Set(["outline", "browser", "table", "list", "collection"]);
-const isNameField = (n) => n.role === "text field" && /save as|name/i.test(`${n.label ?? ""} ${n.desc ?? ""}`);
+// "Save As:" (and "Name:" on older macOS); anchored so "Username" is not one.
+const isNameField = (n) => n.role === "text field" && [n.label, n.desc].some((t) => /^\s*(save as|name)\s*:?\s*$/i.test(t ?? ""));
 
 // The open or save panel showing in a read (`nodes()` records), as
-// {panel, inside}, or null. A panel is a sheet, or a dialog window read as
-// the whole tree, that holds a file list or a Save As field.
-export function filePanel(nodes) {
+// {panel, inside}, or null. A panel is a sheet, or a window that is not a
+// standard document window (`rootIsPanel`: an app-modal panel), that holds
+// a file list or a Save As field.
+export function filePanel(nodes, { rootIsPanel = false } = {}) {
   for (let i = 0; i < nodes.length; i++) {
     const n = nodes[i];
-    if (n.role !== "sheet" && !(n.depth === 0 && n.role === "dialog")) continue;
+    if (n.role !== "sheet" && !(n.depth === 0 && (rootIsPanel || n.role === "dialog"))) continue;
     const inside = [n];
     for (let j = i + 1; j < nodes.length && nodes[j].depth > n.depth; j++) inside.push(nodes[j]);
     if (inside.some((m) => FILE_LIST_ROLES.has(m.role) || isNameField(m))) return { panel: n, inside };
@@ -179,10 +181,11 @@ export function filePanel(nodes) {
   return null;
 }
 
-// Sheets and editable fields in a read: Cmd+Shift+G in a file panel adds
-// one (the Go to Folder sheet and its path field) and Return takes it away.
-export function goToCount(nodes) {
-  return nodes.filter((n) => n.role === "sheet" || n.role === "text field" || n.role === "combo box").length;
+// Sheets and editable fields inside the panel: Cmd+Shift+G adds one (the
+// Go to Folder sheet and its path field) and Return takes it away. Fields
+// in the document behind the panel do not count.
+export function goToCount(panel) {
+  return (panel?.inside ?? []).filter((n) => n.role === "sheet" || n.role === "text field" || n.role === "combo box").length;
 }
 
 export class App {
@@ -1267,7 +1270,14 @@ export class App {
     const target = String(path);
     return this.#act("choosePath", { path: target }, async () => {
       const t = choosePathTiming;
-      const found = filePanel(await this.nodes());
+      // Reads the tree and finds the panel in it. An app-modal panel is its
+      // own window, read as the whole tree; a sheet sits in the document's.
+      const readPanel = async () => {
+        const nodes = await this.nodes();
+        const win = (await this.#call("windows")).find((w) => w.windowId === this.#view?.windowId);
+        return filePanel(nodes, { rootIsPanel: Boolean(win?.subrole) && win.subrole !== "AXStandardWindow" });
+      };
+      const found = await readPanel();
       if (!found) {
         const error = new Error(`app.choosePath(): no open or save panel is showing in ${this.name}. Open one first (for example app.menu("File > Open…") or "File > Save…"), then wait for it: await app.expect({role: "sheet"}). Nothing was typed.`);
         error.code = "no_file_panel";
@@ -1282,24 +1292,33 @@ export class App {
       }
       const fg = { ...options, foreground: true };
       const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      // Polls the panel (null once it is gone) until `done`. A read that
+      // fails while a window closes is tried again; one that keeps failing
+      // to the deadline is thrown, not taken as the panel closing.
       const poll = async (done, ms) => {
         const end = Date.now() + ms;
         for (;;) {
           this.#ctx.checkAbort?.();
-          let nodes = null;
-          try { nodes = await this.nodes(); } catch { /* a window closing mid-read */ }
-          if (done(nodes)) return true;
-          if (Date.now() >= end) return false;
+          let failed = null;
+          try {
+            if (done(await readPanel())) return true;
+          } catch (error) {
+            failed = error;
+          }
+          if (Date.now() >= end) {
+            if (failed) throw failed;
+            return false;
+          }
           await wait(t.poll);
         }
       };
       await this.#activate();
       await wait(t.settle);
-      const before = goToCount(await this.nodes());
+      const before = goToCount(await readPanel());
       await this.#deliver("keys", { chords: parseKeys("super+shift+g") }, fg);
       // The Go to Folder field can take a few seconds to show; keys sent
       // before it is up land in the panel's name field instead.
-      if (!(await poll((n) => n && goToCount(n) > before, t.goToOpen))) {
+      if (!(await poll((p) => goToCount(p) > before, t.goToOpen))) {
         const error = new Error(`app.choosePath(): the Go to Folder field did not open within ${t.goToOpen / 1000} s of Cmd+Shift+G in ${this.name}'s panel, so no path was typed. Read the tree to see what the panel shows.`);
         error.code = "go_to_folder_missing";
         throw error;
@@ -1310,14 +1329,17 @@ export class App {
       // Return picks the highlighted suggestion; let the list catch up.
       await wait(t.suggestions);
       await this.#deliver("keys", { chords: parseKeys("Return") }, fg);
-      if (!(await poll((n) => n && goToCount(n) <= before, t.goToClose))) {
+      if (!(await poll((p) => p && goToCount(p) <= before, t.goToClose))) {
         const error = new Error(`app.choosePath(): the Go to Folder field is still open after Return, so the panel did not go to ${JSON.stringify(go)}. The folder may not exist. Press Escape to close the field.`);
         error.code = "go_to_folder_failed";
         throw error;
       }
       if (options.confirm === false) return;
+      // The panel goes to the folder and enables Open or Save a moment after
+      // the field closes; a Return before that does nothing.
+      await wait(t.navigate);
       await this.#deliver("keys", { chords: parseKeys("Return") }, fg);
-      if (!(await poll((n) => !n || !filePanel(n), t.panelClose))) {
+      if (!(await poll((p) => !p, t.panelClose))) {
         const error = new Error(`app.choosePath(): the panel is still open ${t.panelClose / 1000} s after confirming ${JSON.stringify(target)}. A replace prompt, an error, or a disabled Open or Save button may be showing: read the tree.`);
         error.code = "file_panel_open";
         throw error;
