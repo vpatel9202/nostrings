@@ -86,12 +86,14 @@ await calc.getAXState();
   A document window with unsaved changes says `(unsaved changes)` on its line
   (macOS), and a save shows up in the next diff when it goes away.
   A table, outline or list says how many rows and columns it has:
-  `12 table "Files" (200 rows, 3 columns)`. The count covers rows that are
-  scrolled out of view, so check it before paging through a long list or
-  summing it. macOS reports it for tables, outlines and grids (an outline
-  counts its expanded rows); Android for lists and grids that describe
-  their size. A row added or removed changes the line, so it shows in the
-  next diff.
+  `12 table "Files" (200 rows, 3 columns)`, as the app reports it: macOS
+  for tables, outlines and grids (`AXRowCount`, else the length of `AXRows`;
+  columns may include hidden ones), Android for lists that carry collection
+  info. A count can still miss rows an app has not loaded (a virtualized web
+  table, a lazy list), and some lists report no row count, so the line
+  shows only `(1 column)`. A row added or removed changes the line, so it
+  shows in the next diff. Not yet run on a Mac or emulator: unit-tested
+  only.
   Quoted text is a JSON string: a line break in a value shows as `\n`, and
   runs of spaces and tabs become one space. Indices are stable for the life of the session, so a diff means what it says.
 - `app.getScreenshot({window, format, quality, emit})` returns
