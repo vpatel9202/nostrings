@@ -288,9 +288,10 @@ Everything here works on the background route unless it says foreground.
   window you switched away from) cannot be read; reads fail with
   `other_space`. `app.activate()` switches there, as a person would.
 - An app that is busy or hung (it doesn't answer Accessibility within 2 s)
-  fails reads and actions with `not_responding`, so it is not mistaken for a
-  windowless app or one on another Space. Wait and retry; quit it if it
-  stays stuck.
+  fails reads, and actions that look up its window, with `not_responding`,
+  so it is not mistaken for a windowless app or one on another Space. Wait
+  and retry; quit it if it stays stuck. (`app.menu()` on a hung app still
+  fails with its own menu-bar error.)
 - SwiftUI controls (toggles, pickers, sliders, steppers, menus, lists) read
   and act like AppKit ones.
 - Chromium browsers and Electron apps (Chrome, VS Code, Slack...) build their

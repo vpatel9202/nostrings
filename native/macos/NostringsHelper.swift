@@ -395,15 +395,19 @@ func axWindows(_ pid: Int) -> [AXUIElement] {
 }
 
 // The app's windows, or not_responding when the app does not answer
-// Accessibility in time (busy or hung: kAXErrorCannotComplete). Without this
-// a hung app looks windowless, and its on-screen windows, which Accessibility
-// then does not list, looked like windows on another Space (ns-twb).
+// Accessibility in time (busy or hung: kAXErrorCannotComplete after the full
+// timeout). Without this a hung app looks windowless, and its on-screen
+// windows, which Accessibility then does not list, looked like windows on
+// another Space (ns-twb). A quick cannotComplete (an app still launching, or
+// one with no Accessibility server) stays windowless, as before.
 func axWindowsChecked(_ pid: Int) throws -> [AXUIElement] {
+    _ = try runningApp(pid)
     let app = AXUIElementCreateApplication(pid_t(pid))
     AXUIElementSetMessagingTimeout(app, 2.0)
     var value: CFTypeRef?
+    let started = Date()
     let err = AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value)
-    if err == .cannotComplete {
+    if err == .cannotComplete && Date().timeIntervalSince(started) >= 1.5 {
         throw HelperError("The app isn't responding to Accessibility (busy or hung)", code: "not_responding")
     }
     guard err == .success else { return [] }
