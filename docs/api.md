@@ -332,6 +332,15 @@ Everything here works on the background route unless it says foreground.
   it goes to the folder (Cmd+Shift+G), sets the file name in a save panel,
   and presses Open or Save unless `{confirm: false}`. Panels run in their own
   macOS process that takes no background keys, so this is foreground.
+  It checks the panel before each step rather than typing blind: with no open
+  or save panel showing it throws `no_file_panel` before any key; it waits up
+  to 3 s for the Go to Folder field and throws `go_to_folder_missing` if it
+  never shows; `go_to_folder_failed` means the field stayed open (the folder
+  may not exist); `file_panel_open` means the panel was still up 3 s after
+  confirming (a replace prompt, for example). A panel is a sheet, or its own
+  window for an app-modal panel, that holds a file list or a Save As field.
+  Open it and wait for it before calling: `await app.expect({role: "sheet"})`
+  for a sheet.
 - `app.dropFiles(target, paths)` drags files from this Mac onto a target, as a
   person would. Foreground: it uses the real pointer, then puts it back.
   Asks first (`macos:files`).
