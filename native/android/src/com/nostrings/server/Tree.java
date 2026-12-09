@@ -250,6 +250,12 @@ final class Tree {
         if (n.isSelected() || (n.isCheckable() && n.isChecked())) o.put("selected", true);
         if (!n.isEnabled()) o.put("disabled", true);
         if (n.isEditable()) o.put("settable", true);
+        // A list or grid's size, including rows scrolled out of view; -1 is unknown.
+        AccessibilityNodeInfo.CollectionInfo collection = n.getCollectionInfo();
+        if (collection != null) {
+            if (collection.getRowCount() >= 0) o.put("rowCount", collection.getRowCount());
+            if (collection.getColumnCount() >= 0) o.put("columnCount", collection.getColumnCount());
+        }
         return o;
     }
 

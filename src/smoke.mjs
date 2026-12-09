@@ -378,6 +378,8 @@ await fx.scroll([listAt[0] + listAt[2] / 2, listAt[1] + listAt[3] / 2], 15);
 const t = await tree();
 JSON.stringify({ row0: /button "Row 0"/.test(t), first: t.match(/button "(Row \\d+)"/)?.[1] });`);
     step("scroll moves the list", scrolled.row0 === false, scrolled.error ?? `first row ${scrolled.first}`);
+    const listLine = await run(`JSON.stringify({ line: (await tree()).match(/^\\s*\\d+ list[^\\n]*/m)?.[0]?.trim() })`);
+    step("the list's line counts all 200 rows, not only those on screen", /\(200 rows\b/.test(listLine.line ?? ""), listLine.error ?? listLine.line);
 
     const shot = await run(`
 const img = await fx.getScreenshot({ format: "png" });
@@ -860,6 +862,10 @@ export async function runMacSmoke({ keep = false, foreground = true } = {}) {
     await check("SwiftUI stepper", `await fx.performSecondaryAction((await sf({role: "stepper"})).index, "Increment")`, "swiftui.stepper", (e) => e.value === 2);
     await check("SwiftUI menu", `await fx.select((await sf({role: "menu button", label: "More Actions"})).index, "Archive")`, "swiftui.menu", (e) => e.item === "Archive");
     await check("SwiftUI custom action: listed and run by name", `const rows = (await fx.nodes(SW)).filter((n) => n.actions.includes("Archive")); if (rows.length !== 3) throw new Error("expected Archive on 3 rows, got " + rows.length); await fx.performSecondaryAction(rows[2].index, "Archive")`, "swiftui.rowaction", (e) => e.item === "Cherry");
+    {
+      const line = await run(`(await fx.getAXState({window: SW.window, full: true, disableDiffing: true, emit: false})).split("\\n").find((l) => /^\\s*\\d+ (table|outline)\\b/.test(l))?.trim() ?? "no table line"`);
+      step("SwiftUI list: its table line shows 3 rows", !line.isError && /\(3 rows\b/.test(line.text), line.text);
+    }
     await check("SwiftUI list row", `await fx.click((await sf({role: "text", value: "Banana"})).index)`, "swiftui.list", (e) => e.item === "Banana");
     await check("SwiftUI button", `await fx.click((await sf({role: "button", label: "Place Order"})).index)`, "swiftui.button", (e) => e.flavor === "Caramel" && e.name === "Zoë");
     await run(`await fx.window(SW.window).close()`);

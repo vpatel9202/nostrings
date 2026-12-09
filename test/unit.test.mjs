@@ -67,6 +67,20 @@ test("a window with unsaved changes says so, and a save shows up in the diff", (
   assert.deepEqual(diffTrees(edited, saved), ['~0 window "notes.txt"']);
 });
 
+test("tables, outlines and lists show their row and column counts", () => {
+  assert.deepEqual(formatTree([{ i: 0, d: 0, role: "AXTable", rowCount: 200, columnCount: 3 }]), ["0 table (200 rows, 3 columns)"]);
+  assert.deepEqual(formatTree([{ i: 0, d: 0, role: "AXOutline", desc: "Files", rowCount: 1, columnCount: 1, focused: true }]), ['0 outline "Files" (1 row, 1 column) (focused)']);
+  assert.deepEqual(formatTree([{ i: 0, d: 0, role: "AXList", rowCount: 0 }]), ["0 list (0 rows)"]);
+  // Unknown counts (Android reports -1) and non-numbers print nothing.
+  assert.deepEqual(formatTree([{ i: 0, d: 0, role: "AXList", rowCount: -1, columnCount: "3" }]), ["0 list"]);
+  assert.deepEqual(nodeRecord({ i: 0, d: 0, role: "AXTable", rowCount: 200, columnCount: 3 }).rowCount, 200);
+  assert.equal(nodeRecord({ i: 0, d: 0, role: "AXTable", rowCount: -1 }).rowCount, undefined);
+  // A row added to a table changes the table's line, so a diff shows it.
+  const before = formatTree([{ i: 0, d: 0, role: "AXTable", rowCount: 2, columnCount: 3 }]);
+  const after = formatTree([{ i: 0, d: 0, role: "AXTable", rowCount: 3, columnCount: 3 }]);
+  assert.deepEqual(diffTrees(before, after), ["~0 table (3 rows, 3 columns)"]);
+});
+
 test("custom accessibility actions show by title and run by name", async () => {
   const ARCHIVE = "Name:Archive\nTarget:0x0\nSelector:(null)";
   const FLAG = "Name:Flag, then file\nTarget:0x0\nSelector:(null)";

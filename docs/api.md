@@ -85,6 +85,13 @@ await calc.getAXState();
   (focused, selected, disabled, settable) actions: ...`. Indentation is depth.
   A document window with unsaved changes says `(unsaved changes)` on its line
   (macOS), and a save shows up in the next diff when it goes away.
+  A table, outline or list says how many rows and columns it has:
+  `12 table "Files" (200 rows, 3 columns)`. The count covers rows that are
+  scrolled out of view, so check it before paging through a long list or
+  summing it. macOS reports it for tables, outlines and grids (an outline
+  counts its expanded rows); Android for lists and grids that describe
+  their size. A row added or removed changes the line, so it shows in the
+  next diff.
   Quoted text is a JSON string: a line break in a value shows as `\n`, and
   runs of spaces and tabs become one space. Indices are stable for the life of the session, so a diff means what it says.
 - `app.getScreenshot({window, format, quality, emit})` returns
@@ -104,7 +111,7 @@ await calc.getAXState();
   or `timeout` go in the second argument. Returns the first match or `null`,
   or every match with `{all: true}`. Each element is `{index, role, label, value, id,
   placeholder, focused, selected, disabled, settable, actions, depth,
-  frame}`, with `frame` as `[x, y, w, h]` in image pixels. Use it to act in
+  frame}`, plus `rowCount` and `columnCount` on a table or list, with `frame` as `[x, y, w, h]` in image pixels. Use it to act in
   the same call: `await app.click((await app.find({role: "button", label:
   "Save"})).index)`. It reads up to `ax.maxNodes` first, and only when that
   read was cut and has no match does it read again up to `ax.searchMaxNodes`
