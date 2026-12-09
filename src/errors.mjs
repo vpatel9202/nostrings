@@ -52,6 +52,7 @@ export const RETRY = Object.freeze({
   phone_screen_only: ["fix_first", "This key acts on the phone's own screen. Use {foreground: true}."],
   not_secure_field: ["fix_first", "Nothing was typed. Click the password field (with the app in front) first."],
   no_file_panel: ["fix_first", "Nothing was typed. Open the file panel first."],
+  no_devtools: ["fix_first", "No usable DevTools port. The user must start the app with --remote-debugging-port or turn on Chrome's toggle."],
   go_to_folder_missing: ["fix_first", "No path was typed. Read the tree to see what the panel shows."],
 
   // The action may have happened

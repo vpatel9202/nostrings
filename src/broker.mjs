@@ -29,6 +29,7 @@ import { listScripts, readScript, saveScript, scriptsDir, SCRIPT_NAME } from "./
 import { LOG_LIMIT, scriptLogData } from "./api.mjs";
 import { promptOpen } from "./approval.mjs";
 import { Leases } from "./leases.mjs";
+import { browserPath, CdpConnection, DOM_OPS, findEndpoint, MAX_DOM_TEXT, MAX_ELEMENTS, MAX_SELECTOR, portOwnedBy, runDomOp } from "./cdp.mjs";
 import { MAX_CODE, MAX_PARAM_TEXT, MAX_TEXT, resultSummary, Trace } from "./trace.mjs";
 
 const execFileAsync = promisify(execFile);
@@ -50,7 +51,7 @@ export const HOST_METHODS = new Set([
 // which are ungated. `_push`, `_appFunctions` and `_callAppFunction` are the
 // broker's own (run over adb on this computer; each asks first).
 const DEVICE_METHOD = /^[a-z][A-Za-z]{1,40}$/;
-const NOSTRINGS_METHODS = new Set(["ocr", "saveScript", "scriptRun", "scriptLog"]);
+const NOSTRINGS_METHODS = new Set(["ocr", "saveScript", "scriptRun", "scriptLog", "dom"]);
 
 // Surfaces the scripting layer asks for by key. The dialog text is here,
 // not in the request.
@@ -211,8 +212,11 @@ export class Broker {
   #openBundle;
   #leases;
   #pidLooked = new Map(); // pid -> when the lease check last looked it up in listApps
+  #devtools; // how app.dom finds, checks and connects to a DevTools port (tests swap it)
+  #cdp = new Map(); // pid -> {port, conn}: one DevTools connection per app, kept for the session
 
-  constructor({ runner, client = "An agent", imageMode = "inline", host, createDevice = (options) => createDeviceBackend(options), onExit, openBundle, readKeychain, leases } = {}) {
+  constructor({ runner, client = "An agent", imageMode = "inline", host, createDevice = (options) => createDeviceBackend(options), onExit, openBundle, readKeychain, leases, devtools } = {}) {
+    this.#devtools = { find: findEndpoint, owns: portOwnedBy, browserPath, connect: (port, wsPath) => CdpConnection.connect(port, wsPath), run: runDomOp, ...devtools };
     this.#leases = leases ?? new Leases({ client });
     this.#readKeychain = readKeychain ?? readKeychainItem;
     this.#openBundle = openBundle ?? ((bundleId) => execFileAsync("/usr/bin/open", ["-b", bundleId], { timeout: 20_000 }));
@@ -926,6 +930,7 @@ export class Broker {
       const { recognizeText } = await import("./ocr.mjs");
       return recognizeText(Buffer.from(image.data, "base64"), { languages });
     }
+    if (method === "dom") return this.#dom(cell, raw);
     if (method === "scriptLog") {
       // ui.log: the runner already checked this, but it is not trusted.
       if (raw.data === null || typeof raw.data !== "object" || Array.isArray(raw.data)) throw coded("Refused: ui.log takes a plain object", "bad_request");
@@ -951,6 +956,66 @@ export class Broker {
       cell.notes.push(`Saving script "${raw.name}" failed: ${error.message}`);
       throw error;
     }
+  }
+
+  // app.dom: read an app's web pages over a DevTools port the user opened.
+  // The app must pass its own approval, the port must be held by that app's
+  // process, and reading it asks first (macos:devtools:<bundle id>). Only the
+  // fixed reads in cdp.mjs are sent.
+  async #dom(cell, raw) {
+    if (this.#host.platform !== "macos") throw coded("app.dom is for macOS apps", "unsupported");
+    const pid = raw.pid;
+    if (!Number.isInteger(pid) || pid <= 0) throw coded("Refused: app.dom needs an app", "bad_request");
+    if (!DOM_OPS.has(raw.op)) throw coded("Refused: unknown dom op", "bad_request");
+    if (raw.selector != null && (typeof raw.selector !== "string" || !raw.selector || raw.selector.length > MAX_SELECTOR)) throw coded(`Refused: the selector must be a CSS selector of 1 to ${MAX_SELECTOR} characters`, "bad_request");
+    if (raw.target != null && (typeof raw.target !== "string" || raw.target.length > 300)) throw coded("Refused: bad target", "bad_request");
+    const hint = typeof raw.hint === "string" ? raw.hint.slice(0, 300) : undefined;
+    const max = Number.isInteger(raw.max) ? Math.min(Math.max(raw.max, 1), MAX_ELEMENTS) : 50;
+    const maxText = Number.isInteger(raw.maxText) ? Math.min(Math.max(raw.maxText, 1), MAX_DOM_TEXT) : raw.op === "query" ? 300 : 20_000;
+    // The app's own approval first (the helper asks if needed), then its bundle id.
+    await this.#host.request("isActive", { pid });
+    this.#authorizedPids.add(pid);
+    if (!this.#pidBundle.has(pid)) this.#remember(await this.#host.request("listApps"));
+    const bundleId = this.#pidBundle.get(pid);
+    if (typeof bundleId !== "string" || !BUNDLE_ID.test(bundleId)) throw coded("Refused: no bundle id for that app", "not_found");
+    const conn = await this.#devtoolsFor(pid, bundleId);
+    const entry = { app: bundleId, action: "dom", op: raw.op, ...(raw.selector ? { selector: raw.selector.slice(0, 300) } : {}) };
+    try {
+      const result = await this.#devtools.run(conn, { op: raw.op, selector: raw.selector ?? undefined, target: raw.target ?? undefined, hint, max, maxText });
+      this.#log({ ...entry, ...(Number.isInteger(result?.count) ? { count: result.count } : {}) });
+      return result;
+    } catch (error) {
+      this.#log({ ...entry, error: typeof error?.code === "string" ? error.code : "error" });
+      throw error;
+    }
+  }
+
+  async #devtoolsFor(pid, bundleId) {
+    // Asked every time (the helper remembers an answer for the session), so
+    // Revoke Session Approvals also stops reads on a connection already open.
+    const approve = () => this.#host.request("approveSurface", {
+      key: `macos:devtools:${bundleId.toLowerCase()}`,
+      name: `${bundleId}'s web pages, through its DevTools port`,
+      reason: "Reading a page through DevTools can show anything in it, including messages and text the window does not show.",
+    });
+    const cached = this.#cdp.get(pid);
+    if (cached && !cached.conn.closed) {
+      await approve();
+      return cached.conn;
+    }
+    const endpoint = await this.#devtools.find({ pid, bundleId });
+    const how = "Start the app with --remote-debugging-port=<port> (Electron apps and other Chromium browsers), or in Chrome 144+ turn on remote debugging at chrome://inspect/#remote-debugging. nostrings never opens a port itself.";
+    if (!endpoint) throw coded(`${bundleId} has no DevTools port open. ${how}`, "no_devtools");
+    if (!(await this.#devtools.owns(pid, endpoint.port))) throw coded(`Port ${endpoint.port} is not held by ${bundleId} (pid ${pid}); the app may have restarted without it. ${how}`, "no_devtools");
+    await approve();
+    const wsPath = await this.#devtools.browserPath(endpoint);
+    const conn = await this.#devtools.connect(endpoint.port, wsPath);
+    this.#cdp.set(pid, { port: endpoint.port, conn });
+    conn.onClose?.(() => {
+      if (this.#cdp.get(pid)?.conn === conn) this.#cdp.delete(pid);
+    });
+    this.#log({ app: bundleId, action: "devtools connect", port: endpoint.port, source: endpoint.source });
+    return conn;
   }
 
   #exitText = null;
@@ -984,6 +1049,14 @@ export class Broker {
       }
     }
     this.#devices.clear();
+    for (const { conn } of this.#cdp.values()) {
+      try {
+        conn.close();
+      } catch {
+        // already closed
+      }
+    }
+    this.#cdp.clear();
     try {
       this.#host.close?.();
     } catch {

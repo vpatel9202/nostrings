@@ -173,6 +173,28 @@ screen is locked; after unlocking, Calculator's display must not show `4`
 run while locked must warn. Repeat with a second user switched in (fast user
 switching). Not run yet: the check was added 2026-12-09 without a Mac.
 
+### app.dom on an Electron app (by hand)
+
+`app.dom` needs an app started with a debugging port, which a smoke test
+must not do to the user's apps, so this one is manual. Quit VS Code (or
+another Electron app), then `open -a "Visual Studio Code" --args
+--remote-debugging-port=9333`, and:
+
+```bash
+nostrings run 'const c = await ui.getApp("Code"); await c.dom.targets(); await c.dom.query("a, button", {max: 10}); (await c.dom.text()).length'
+```
+
+Expect two dialogs the first time (the app, then "web pages, through its
+DevTools port"), the window listed by `targets()`, buttons with text and
+rects, and a non-zero text length. Then quit and reopen the app without the
+flag: the same call must fail with `no_devtools`. With Chrome 144+, turn on
+chrome://inspect/#remote-debugging and run `targets()` on Chrome: Chrome
+shows its own Allow prompt. Not run yet: added 2026-12-09 without a Mac.
+On Linux the same code path (minus `lsof` at `/usr/sbin`) read a headless
+Chromium page: targets, query (password value left out, a page that
+replaced `document.querySelectorAll` did not affect the read), text, html,
+and a bad selector.
+
 ## Android smoke test
 
 ```bash

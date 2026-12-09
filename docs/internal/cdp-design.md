@@ -1,7 +1,7 @@
 # Chromium/Electron DOM via DevTools (CDP): design note
 
 Bead: "Chromium/Electron: read and act on the DOM through DevTools" (competitor-gap item 10).
-Status: decided 2026-12-09: option A (do not build). Bead deferred, not closed; revisit if a real Electron task fails on the AX tree or a user asks.
+Status: first decided option A (do not build); the maintainer chose option B on 2026-12-09, built as `app.dom` (see docs/api.md "Web pages through DevTools" and SECURITY.md).
 
 ## What we already have
 The macOS helper sets AXManualAccessibility (Electron) and AXEnhancedUserInterface (Chrome)
@@ -47,4 +47,4 @@ C. **nostrings relaunches the app with `--remote-debugging-pipe`** (no TCP port;
    Most capable; kills the running app; Chrome default profile refused anyway; pipe support in
    Electron unverified. Largest change to the security story.
 
-Decision: A now; B if a user asks or the bench shows AX failing on an Electron task.
+Decision: B (attach-only, opt-in, read-only), chosen by the maintainer.

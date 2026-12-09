@@ -79,7 +79,10 @@ to pick from menus, `app.window().resize(w, h)`, `app.choosePath(path)` in
 open and save panels, and `app.paste(text)` for long text. Beyond one app:
 `ui.windows()` finds an unexpected dialog's owner, `ui.menuExtra("Control
 Center")`, `ui.notifications()`, `ui.spotlight("Name")`. `help("macOS")`
-lists them. Call `ui.quitLaunched()` when done with apps you opened.
+lists them. In a Chromium or Electron app whose tree is too thin, and only if
+the user started it with a debugging port, `app.dom.query("css selector")`
+reads the page (`help("DevTools")`). Call `ui.quitLaunched()` when done with
+apps you opened.
 
 Saved scripts: at the start of a GUI task, check `ui.scripts.list()`; if a
 saved script fits, `await ui.scripts.run("name", {…args})` does it in one

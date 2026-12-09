@@ -438,6 +438,49 @@ These are not one app, so each asks first under its own key.
   screenshots, the app switcher) and while Spotlight's panel is open.
 - The Dock is an app: `ui.getApp("Dock")`.
 
+### Web pages through DevTools (Chromium and Electron)
+
+The accessibility tree already shows web content in Chrome, Edge and Electron
+apps (VS Code, Slack, Discord...). When it is too thin (no labels, text cut
+short) and you need exact text, attributes or CSS selectors, `app.dom` reads
+the page itself over the Chrome DevTools Protocol. It is read only, and it
+only attaches to a debugging port the user opened: nostrings never relaunches
+an app, adds a flag or opens a port.
+
+The app must already have one of:
+- been started with `--remote-debugging-port=<port>` (for example
+  `open -a Slack --args --remote-debugging-port=9222`). Chrome 136 and later
+  accept this only with a separate `--user-data-dir`, not your usual profile.
+- Chrome 144 or later: remote debugging turned on at
+  `chrome://inspect/#remote-debugging`. Chrome then asks the user to allow
+  the connection.
+
+Otherwise `app.dom` throws `no_devtools` (retry: `fix_first`) with these
+steps. nostrings also checks that the port is held by that app's own process.
+The first read asks first under `macos:devtools:<bundle id>` (after the app's
+own approval), because a page can hold text the window does not show.
+
+- `app.dom.targets()` prints and returns the pages it can read (windows,
+  tabs, webviews): `[{id, type, title, url}]`.
+- `app.dom.query(selector, {target, max, maxText})` returns elements that
+  match a CSS selector (first 50; `max` up to 500), each
+  `{tag, id, classes, role, name, aria-label, title, placeholder, href, type,
+  data-testid, text, value, checked, disabled, visible, rect}`. `rect` is
+  `[x, y, w, h]` in the page's CSS pixels, not screen points; to click, find
+  the element in the accessibility tree by its text. A password field's value
+  is never returned (it says `password: true`). The array's `count` is the
+  total number of matches.
+- `app.dom.text(selector?, options)` returns the rendered text (innerText) of
+  the page's body, or of each match (up to 20,000 characters each; `maxText`).
+- `app.dom.html(selector?, options)` returns outerHTML.
+
+With several pages, nostrings reads the one whose title the app's front window
+shows; pass `{target}` (an id from `targets()`, or text in a title or URL) to
+pick another. Reads run in an isolated world, so the page's own scripts
+neither see them nor change what they return. Each read is in the action log
+(`action: "dom"`). Tested against Chromium on Linux (headless) with unit tests
+for the macOS route; not yet run on a Mac with an Electron app.
+
 ## Saved scripts
 
 A routine that worked can be saved and run again by name, from any session
@@ -744,6 +787,7 @@ after a failed multi-step call, read before repeating it.
 | `phone_screen_only` | `fix_first` | This key acts on the phone's own screen. Use {foreground: true}. |
 | `not_secure_field` | `fix_first` | Nothing was typed. Click the password field (with the app in front) first. |
 | `no_file_panel` | `fix_first` | Nothing was typed. Open the file panel first. |
+| `no_devtools` | `fix_first` | No usable DevTools port. The user must start the app with --remote-debugging-port or turn on Chrome's toggle. |
 | `go_to_folder_missing` | `fix_first` | No path was typed. Read the tree to see what the panel shows. |
 | `not_responding` | `check_first` | The app is busy or hung. Reads are safe to repeat after a wait; an action may still land, so read before repeating it. |
 | `action_failed` | `check_first` | Apps sometimes report a failure for an action that worked. Read before repeating it. |

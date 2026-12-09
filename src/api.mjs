@@ -406,6 +406,71 @@ export class App {
       : `\n(focus: ${this.name} became frontmost ${late.afterMs} ms after an earlier background action and was left there (${late.reason ?? "the user switched to it"}))`;
   }
 
+  // The app's web pages through a DevTools port the user opened (Chromium
+  // and Electron apps on macOS; see docs/api.md "Web pages through DevTools").
+  // Read only. Each read takes {target, emit}; query and the others also
+  // {max, maxText}.
+  get dom() {
+    const app = this;
+    const ctx = this.#ctx;
+    const run = async (op, selector, options = {}) => {
+      if (app.platform !== "macos") throw new Error("app.dom is for macOS apps (Chromium and Electron)");
+      if (!ctx.dom) throw new Error("app.dom needs a nostrings session (MCP or CLI)");
+      if (selector != null && typeof selector !== "string") throw new TypeError("app.dom: the selector must be a CSS selector string");
+      ctx.checkAbort();
+      let hint;
+      if (options.target == null && op !== "targets") {
+        try {
+          hint = (await app.#call("windows")).find((w) => w.focused || w.main)?.title ?? undefined;
+        } catch {}
+      }
+      const params = { pid: app.pid, op, ...(selector != null ? { selector } : {}), ...(options.target != null ? { target: String(options.target) } : {}), ...(hint ? { hint } : {}) };
+      if (options.max != null) params.max = options.max;
+      if (options.maxText != null) params.maxText = options.maxText;
+      return ctx.dom(params);
+    };
+    const emit = (options, text) => {
+      if (options.emit !== false) ctx.out.text(text);
+    };
+    const head = (r) => `${app.name} — page ${JSON.stringify(r.title ?? r.target?.title ?? "")} ${r.url ?? r.target?.url ?? ""}`;
+    return {
+      // [{id, type, title, url}]: the pages (windows, tabs, webviews) it can read.
+      async targets(options = {}) {
+        const { targets } = await run("targets", null, options);
+        emit(options, `${app.name} — web pages through DevTools:\n${targets.map((t) => `${t.id} [${t.type}] ${JSON.stringify(t.title)} ${t.url}`).join("\n") || "(none)"}`);
+        return targets;
+      },
+      // Elements matching a CSS selector: [{tag, id, classes, role, aria-label,
+      // text, value, visible, rect: [x, y, w, h] in page CSS pixels, ...}].
+      async query(selector, options = {}) {
+        if (typeof selector !== "string" || !selector) throw new TypeError("app.dom.query expects a CSS selector");
+        const r = await run("query", selector, options);
+        const lines = r.items.map((e, i) => {
+          const name = e["aria-label"] ?? e.title ?? e.placeholder ?? e.alt;
+          const bits = [`#${i} ${e.tag}${e.id ? `#${e.id}` : ""}`, e.role ? `role=${e.role}` : "", name ? JSON.stringify(name) : "", e.text ? JSON.stringify(e.text) : "", e.value != null ? `value=${JSON.stringify(e.value)}` : "", e.href ? `href=${e.href}` : "", e.visible ? `@${e.rect.join(",")}` : "(hidden)"];
+          return bits.filter(Boolean).join(" ");
+        });
+        emit(options, `${head(r)}\n${JSON.stringify(selector)}: ${r.count} match${r.count === 1 ? "" : "es"}${r.count > r.items.length ? ` (first ${r.items.length} shown)` : ""}\n${lines.join("\n")}`);
+        return Object.defineProperty(r.items, "count", { value: r.count, enumerable: false });
+      },
+      // The rendered text (innerText) of the page, or of each match.
+      async text(selector, options = {}) {
+        if (selector != null && typeof selector === "object") [selector, options] = [undefined, selector];
+        const r = await run("text", selector ?? null, options);
+        const text = r.items.join("\n\n");
+        emit(options, `${head(r)}\n${text}`);
+        return text;
+      },
+      // outerHTML of each match (of <body> with no selector).
+      async html(selector, options = {}) {
+        if (selector != null && typeof selector === "object") [selector, options] = [undefined, selector];
+        const r = await run("html", selector ?? null, options);
+        emit(options, `${head(r)}\n${r.items.join("\n")}`);
+        return r.items;
+      },
+    };
+  }
+
   async windows() {
     const list = await this.#call("windows");
     return list.map((w) => ({ ...w, view: viewFor(w, this.#ctx.config.screenshot) }));
