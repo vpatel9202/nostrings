@@ -2497,3 +2497,64 @@ test("trace: off by default; NOSTRINGS_TRACE turns it on; keep prunes old folder
   assert.match(html, /&lt;script&gt;/);
   assert.match(html, /a &amp; b/);
 });
+test("errors: every code has a retry value and a hint, and docs/api.md lists the same table", async () => {
+  const fsm = await import("node:fs");
+  const { RETRY, RETRY_VALUES, retryLine, withRetry } = await import("../src/errors.mjs");
+  for (const [code, [retry, hint]] of Object.entries(RETRY)) {
+    assert.ok(RETRY_VALUES.includes(retry), `${code}: ${retry}`);
+    assert.ok(hint.length > 10 && hint.length < 160, `${code}: hint length ${hint.length}`);
+  }
+  // Every code the protocol doc names is covered.
+  const protocol = fsm.readFileSync(new URL("../docs/backend-protocol.md", import.meta.url), "utf8");
+  const errors = protocol.slice(protocol.indexOf("## Errors"));
+  for (const [, code] of errors.matchAll(/^\| `([a-z_]+)` \|/gm)) assert.ok(RETRY[code], `backend-protocol.md code ${code} has no retry entry`);
+  // docs/api.md's table matches src/errors.mjs row for row.
+  const api = fsm.readFileSync(new URL("../docs/api.md", import.meta.url), "utf8");
+  const section = api.slice(api.indexOf("## Errors and retries"));
+  const rows = [...section.matchAll(/^\| `([a-z_]+)` \| `([a-z_]+)` \| (.+) \|$/gm)].map(([, code, retry, hint]) => [code, [retry, hint]]);
+  assert.deepEqual(Object.fromEntries(rows), Object.fromEntries(Object.entries(RETRY)));
+  // Unknown codes assume the action may have happened; an existing value is kept.
+  assert.equal(withRetry(Object.assign(new Error("x"), { code: "brand_new" })).retry, "check_first");
+  assert.equal(withRetry(Object.assign(new Error("x"), { code: "stale_index", retry: "safe" })).retry, "safe");
+  assert.equal(retryLine(new Error("no code")), "");
+  assert.match(retryLine(Object.assign(new Error("x"), { code: "stale_index" })), /^\[stale_index\] retry: fix_first\. Read the tree again/);
+});
+
+test("runner: a backend error carries retry and hint, and an uncaught one prints them", async () => {
+  const { Session } = await import("../src/session.mjs");
+  await withHome("nostrings-retry-", async () => {
+    const host = await fakeHost({
+      windows: () => {
+        throw Object.assign(new Error("The window is gone"), { code: "no_window" });
+      },
+    });
+    const session = new Session({ client: "unit", brokerOptions: { host } });
+    try {
+      const caught = await session.run(
+        `const app = await ui.getApp("Fake");
+         let got;
+         try { await app.windows() } catch (e) { got = [e.code, e.retry, e.hint] }
+         JSON.stringify(got)`,
+        { timeoutMs: 20_000 },
+      );
+      assert.ok(caught.ok, JSON.stringify(caught).slice(0, 500));
+      const [code, retry, hint] = JSON.parse(caught.content.at(-1).text);
+      assert.deepEqual([code, retry], ["no_window", "fix_first"]);
+      assert.match(hint, /app\.windows\(\)/);
+      const uncaught = await session.run("await app.windows()", { timeoutMs: 20_000 });
+      assert.equal(uncaught.ok, false);
+      const text = uncaught.content.map((c) => c.text).join("\n");
+      assert.match(text, /The window is gone\n\[no_window\] retry: fix_first\. /);
+    } finally {
+      session.reset();
+    }
+  });
+});
+
+test("errors: a code named like an Object.prototype key does not throw", async () => {
+  const { withRetry, retryLine } = await import("../src/errors.mjs");
+  for (const code of ["constructor", "toString", "__proto__", "hasOwnProperty"]) {
+    assert.equal(withRetry(Object.assign(new Error("x"), { code })).retry, "check_first");
+    assert.match(retryLine(Object.assign(new Error("x"), { code })), /retry: check_first/);
+  }
+});

@@ -13,6 +13,16 @@
   replies. Off by default. Unit-tested on Linux with fake backends, plus an
   end-to-end run through the real runner and the page rendered in
   Chromium; not yet run with `smoke --macos` on a Mac.
+- Errors say whether a retry is safe. Every coded error now carries
+  `e.retry` (`safe`, `check_first`, `fix_first` or `no`) and a one-line
+  `e.hint`, and an uncaught one prints `[code] retry: ... hint` under its
+  message, so an agent can tell a refused call (`stale_index`: nothing
+  happened, read again) from one that may already have acted
+  (`action_failed`, `not_responding`: read before repeating). The table is
+  in docs/api.md ("Errors and retries"); unknown codes count as
+  `check_first`. Unit-tested with a fake backend; the macOS and Android
+  backends are unchanged, since the hints are added in the script layer.
+
 - No-effect notice: after a `click`, `rightClick`, `typeText` or `setValue`,
   nostrings reads the window again without printing it and compares it with
   the last read. If nothing changed (checked twice, 300 ms apart), one line

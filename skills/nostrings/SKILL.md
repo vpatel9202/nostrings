@@ -39,6 +39,9 @@ The loop:
    or typing means the window reads as it did before: the input may not have
    landed. Read and retry another way (another element, `{foreground: true}`)
    instead of moving on.
+   A coded error ends with `[code] retry: ...`: `check_first` means the action may
+   have happened, so read before repeating it; `fix_first` means nothing
+   happened and the hint says what to change; `no` means ask the user.
 4. When the tree is empty or nearly so (a read shows one or two elements:
    remote desktops, virtual machines, canvases, games), the screen is drawn, not
    described. Use `app.ocr()`: text lines with `@x,y wxh` frames you can click
