@@ -1196,14 +1196,14 @@ test("broker: forged runner messages are refused and approval text is the host's
 
 // A Broker on a fake runner, with a cell running. `call` sends a request and
 // resolves with its reply.
-async function brokerHarness({ handlers = {}, openBundle } = {}) {
+async function brokerHarness({ handlers = {}, openBundle, createDevice } = {}) {
   const { EventEmitter } = await import("node:events");
   const { Broker } = await import("../src/broker.mjs");
   const sent = [];
   const child = Object.assign(new EventEmitter(), { stdin: { write: (line) => sent.push(JSON.parse(line)) }, kill() {} });
   const lines = new EventEmitter();
   const host = await fakeHost(handlers);
-  const broker = new Broker({ runner: { child, lines, isolation: { warnings: [] }, stderr: () => "" }, client: "unit", host, openBundle });
+  const broker = new Broker({ runner: { child, lines, isolation: { warnings: [] }, stderr: () => "" }, client: "unit", host, openBundle, ...(createDevice ? { createDevice } : {}) });
   const done = broker.eval("1");
   await new Promise((r) => setTimeout(r, 0));
   const evalMsg = sent.find((m) => m.op === "eval");
@@ -1402,6 +1402,74 @@ test("Android AppFunctions: list and result parsing", async () => {
   assert.throws(() => parseAppFunctionResult("Timed out\n__exit=0"), { code: "timeout" });
   assert.throws(() => parseAppFunctionResult("Exception: java.lang.IllegalArgumentException: User is not unlocked\n__exit=255"), { code: "locked" });
   assert.throws(() => parseAppFunctionResult("Error executing app function: AppFunctionException: Parameter x should be ...\n__exit=255"), { code: "app_function_error" });
+});
+
+test("Android AppFunctions: large payload numbers reach the device through a session", async () => {
+  const { Session } = await import("../src/session.mjs");
+  await withHome("nostrings-function-numbers-", async () => {
+    const calls = [];
+    const device = {
+      label: "Phone", info: null, close() {},
+      async callAppFunction(...args) { calls.push(args); return { saved: true }; },
+    };
+    const payload = { due: 1796000000000, id: Number.MAX_SAFE_INTEGER, adjustment: -1e12, events: [{ at: 1796000000001 }], count: 1e8, timeout: 1e9 };
+    const session = new Session({ client: "unit", brokerOptions: { host: await fakeHost(), createDevice: () => device } });
+    try {
+      const result = await session.run(`const phone = ui.device(); await phone.callAppFunction("com.example.notes", "createNote", ${JSON.stringify(payload)}, {timeout: 5000})`);
+      assert.ok(result.ok, JSON.stringify(result));
+      assert.deepEqual(calls, [["com.example.notes", "createNote", payload, { timeout: 5000 }]]);
+    } finally {
+      session.reset();
+    }
+  });
+});
+
+test("Android AppFunctions: only app payloads are exempt from control number limits", async () => {
+  await withHome("nostrings-function-controls-", async () => {
+    const calls = [];
+    const device = { label: "Phone", info: null, close() {}, async callAppFunction(...args) { calls.push(args); }, async request(...args) { calls.push(args); } };
+    const h = await brokerHarness({ createDevice: () => device });
+    try {
+      for (const [target, method, params] of [
+        ["host", "click", { pid: 1, x: 1e9, y: 0 }],
+        ["device", "click", { pid: "com.example.notes", x: -1e9, y: 0 }],
+        ["device", "click", { params: { at: 1e12 } }],
+        ["host", "_callAppFunction", { params: { at: 1e12 } }],
+        ["device", "_callAppFunction", { package: "com.example.notes", id: "createNote", timeout: 1e9 }],
+        ["device", "_callAppFunction", { package: "com.example.notes", id: "createNote", extra: { at: 1e12 } }],
+      ]) assert.equal((await h.call(target, method, params)).error?.code, "bad_request");
+      assert.deepEqual(calls, []);
+    } finally {
+      await h.finish();
+    }
+  });
+});
+
+test("Android AppFunctions: payload nesting and array limits still apply", async () => {
+  await withHome("nostrings-function-shape-", async () => {
+    const calls = [];
+    const device = { label: "Phone", info: null, close() {}, async callAppFunction(...args) { calls.push(args); } };
+    const h = await brokerHarness({ createDevice: () => device });
+    let deep = { value: 1 };
+    for (let i = 0; i < 8; i++) deep = { next: deep };
+    try {
+      for (const params of [{ values: Array(10001).fill(1) }, deep]) {
+        const reply = await h.call("device", "_callAppFunction", { package: "com.example.notes", id: "createNote", params });
+        assert.equal(reply.error?.code, "bad_request");
+      }
+      assert.deepEqual(calls, []);
+    } finally {
+      await h.finish();
+    }
+  });
+});
+
+test("Android AppFunctions: payload numbers must still be finite", async () => {
+  const { checkParams } = await import("../src/broker.mjs");
+  for (const value of [NaN, Infinity, -Infinity]) {
+    assert.throws(() => checkParams({ nested: [value] }, 1, Infinity), { code: "bad_request" });
+  }
+  assert.throws(() => checkParams({ x: 1e9 }), { code: "bad_request" });
 });
 
 test("JsonLines: messages, split chunks, invalid lines and the line cap", async () => {
