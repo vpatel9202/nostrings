@@ -158,6 +158,21 @@ The frontmost-app check then covers these steps too. The two documents stay
 open in TextEdit; close them without saving (the temp directory is printed).
 For a meaningful result, keep some other app frontmost while it runs.
 
+### Locked Mac (by hand)
+
+A smoke test cannot unlock the Mac, so this one is manual. Lock with
+Ctrl+Cmd+Q, then from another machine (ssh) or a delayed command:
+
+```bash
+sleep 10; nostrings run 'const c = await ui.getApp("Calculator"); await c.typeText("2+2="); await c.getAXState()'
+```
+
+It must fail within a second with code `locked` and a message saying the
+screen is locked; after unlocking, Calculator's display must not show `4`
+(nothing was typed), and the password field must be empty. `nostrings doctor`
+run while locked must warn. Repeat with a second user switched in (fast user
+switching). Not run yet: the check was added 2026-12-09 without a Mac.
+
 ## Android smoke test
 
 ```bash

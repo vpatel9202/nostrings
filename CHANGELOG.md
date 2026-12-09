@@ -11,7 +11,15 @@
   manifests. Installed from GitHub and listed with Claude Code 2.1.340 and
   Codex CLI 0.174.0 on Linux; Antigravity and a GUI run on a Mac through the
   plugin are untested.
-
+- A locked Mac, or one showing another user's session, fails reads,
+  screenshots and actions at once with `locked` and a message saying the
+  screen is locked, instead of sending keys and clicks behind the lock
+  screen (where they could reach the password field) or waiting two minutes
+  on an approval dialog nobody can see. `ping` and
+  `nostrings doctor` report it. Detection uses the session's
+  `CGSSessionScreenIsLocked` flag (undocumented) and the public
+  `kCGSessionOnConsoleKey`. The helper changed: run `nostrings setup`.
+  Unit-tested and type-checked; not yet run on a locked Mac.
 - Tables, outlines and lists show their size in reads, for example
   `12 table "Files" (200 rows, 3 columns)`, and `nodes()`/`find()` records
   carry `rowCount` and `columnCount`. The count includes rows scrolled out
