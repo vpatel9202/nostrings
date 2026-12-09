@@ -1595,6 +1595,42 @@ function describeQuery(query) {
   return `{${Object.entries(query).map(([k, v]) => `${k}: ${show(v)}`).join(", ")}}`;
 }
 
+// The keys a find() query can hold. Any other key is an error, not ignored:
+// an ignored typo ({lable: "Save"}) would match the first element and let
+// expect() pass on the wrong one.
+const QUERY_KEYS = ["role", "label", "id", "value", "text", "focused", "selected", "disabled", "settable"];
+const QUERY_FLAGS = ["focused", "selected", "disabled", "settable"];
+const QUERY_ALIASES = { __proto__: null, name: "label", title: "label", type: "role", kind: "role", placeholder: "text", desc: "text", description: "text", enabled: "disabled" };
+const QUERY_OPTIONS = ["all", "window", "timeout", "gone", "message", "container", "dy", "max"];
+
+function checkQueryKeys(q) {
+  if (typeof q !== "object") throw new TypeError(`A query is a string, a RegExp or an object, not ${typeof q}`);
+  for (const f of QUERY_FLAGS) if (q[f] != null && typeof q[f] !== "boolean") throw new TypeError(`Query flag ${f} takes true or false, not ${JSON.stringify(q[f])}`);
+  const bad = Object.keys(q).filter((k) => !QUERY_KEYS.includes(k));
+  if (!bad.length) return;
+  const hint = (k) => {
+    if (QUERY_OPTIONS.includes(k)) return ` (${k} is an option: pass it in the second argument)`;
+    if (QUERY_ALIASES[k]) return k === "enabled" ? " (did you mean disabled: false?)" : ` (did you mean ${QUERY_ALIASES[k]}?)`;
+    // One edit per three letters, so short keys like "is" do not suggest "id".
+    const [word, dist] = QUERY_KEYS.map((w) => [w, editDistance(k.toLowerCase(), w)]).sort((a, b) => a[1] - b[1])[0];
+    return dist <= Math.min(2, Math.floor(Math.max(k.length, word.length) / 3)) ? ` (did you mean ${word}?)` : "";
+  };
+  throw new Error(`Unknown query key${bad.length > 1 ? "s" : ""}: ${bad.map((k) => k + hint(k)).join(", ")}. A query takes ${QUERY_KEYS.join(", ")}`);
+}
+
+// Edits between two strings, a swap of neighbours counting as one.
+function editDistance(a, b) {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+    }
+  }
+  return d[a.length][b.length];
+}
+
 // A find() query as a predicate over nodes() records. Scripts run in their
 // own realm, so their RegExps fail `instanceof`.
 // How many elements a data read (find, expect, nodes, text) may take: never
@@ -1606,6 +1642,7 @@ function searchLimit(ax) {
 function matcher(query) {
   const isRegExp = (v) => Object.prototype.toString.call(v) === "[object RegExp]";
   const q = typeof query === "string" || isRegExp(query) ? { text: query } : (query ?? {});
+  checkQueryKeys(q);
   const test = (want, have) => {
     if (want == null) return true;
     if (have == null) return false;
@@ -1617,7 +1654,7 @@ function matcher(query) {
     test(q.id, n.id) &&
     test(q.value, n.value) &&
     (q.text == null || [n.label, n.value, n.placeholder, n.id, n.desc].some((v) => test(q.text, v))) &&
-    ["focused", "selected", "disabled", "settable"].every((f) => q[f] == null || Boolean(n[f]) === q[f]);
+    QUERY_FLAGS.every((f) => q[f] == null || Boolean(n[f]) === q[f]);
 }
 
 export const LOG_LIMIT = 8192;

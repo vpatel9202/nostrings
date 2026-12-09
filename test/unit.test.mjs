@@ -544,6 +544,18 @@ test("app.find, app.nodes and app.text return data and print nothing", async () 
   assert.equal(await app.expect({ label: "Nope" }, { gone: true, timeout: 0 }), true);
   await assert.rejects(app.expect({ role: "button", label: "Delete" }, { timeout: 0 }), /expect failed in Form: an element matching \{role: "button", label: "Delete"\} not found/);
   assert.equal(printed.length, 1); // the read printed on failure
+  // Unknown query keys throw at once instead of being ignored.
+  await assert.rejects(app.find({ role: "button", lable: "Save" }), /Unknown query key: lable \(did you mean label\?\)/);
+  await assert.rejects(app.expect({ name: "Save" }, { timeout: 0 }), /Unknown query key: name \(did you mean label\?\)/);
+  await assert.rejects(app.expect({ label: "Nope", gone: true }), /gone is an option: pass it in the second argument/);
+  await assert.rejects(app.find({ enabled: true }), /did you mean disabled: false\?/);
+  await assert.rejects(app.scrollTo({ xyzzy: 1 }), /^Error: Unknown query key: xyzzy\. A query takes role, label/);
+  await assert.rejects(app.find(42), /A query is a string, a RegExp or an object, not number/);
+  await assert.rejects(app.find({ constructor: 1 }), /^Error: Unknown query key: constructor\. A query/);
+  await assert.rejects(app.find({ is: 1, kind: "button", vlaue: "x" }), /Unknown query keys: is, kind \(did you mean role\?\), vlaue \(did you mean value\?\)\./);
+  await assert.rejects(app.find({ focused: "true" }), /Query flag focused takes true or false, not "true"/);
+  assert.equal((await app.find({ label: undefined, focused: null })).index, 1); // unset keys still match anything
+  assert.equal(printed.length, 1); // none of them read the window
 });
 
 test("large trees read as an outline; find still sees every element", async () => {

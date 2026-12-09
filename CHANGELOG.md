@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `find`, `expect`, `scrollTo` and `menuExtra` throw on a query key they do
+  not know, with a did-you-mean hint, instead of ignoring it: `{lable: "Save"}`
+  used to match every element, so `expect` passed on the wrong one. A script
+  that relied on an ignored key now fails at that call. A flag such as
+  `focused` must be `true` or `false`: `{focused: "true"}` matched nothing.
 - `find()`, `expect()`, `scrollTo()`, `text()` and `nodes()` reach controls
   past the 800-element cut of a printed read. The tree is walked depth first,
   so in a large window (a long list or table) a button after the list was cut
