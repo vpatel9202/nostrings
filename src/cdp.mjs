@@ -26,6 +26,8 @@ export const DOM_OPS = new Set(["targets", "query", "text", "html"]);
 export const MAX_SELECTOR = 1000;
 export const MAX_ELEMENTS = 500;
 export const MAX_DOM_TEXT = 200_000;
+// Characters a read returns in all: past this, the rest of the matches are left out.
+export const MAX_RESULT_CHARS = 2_000_000;
 const REQUEST_TIMEOUT_MS = 15_000;
 const MAX_FRAME = 64 * 1024 * 1024;
 
@@ -54,12 +56,14 @@ export function parseDebugArgs(command) {
   return { port: port ? Number(port[1]) : null, userDataDir: dir ? (dir[1] ?? dir[2]).trim() : null };
 }
 
+const BROWSER_PATH = /^\/devtools\/browser\/[A-Za-z0-9-]{1,100}$/;
+
 // DevToolsActivePort: the port on line 1, the browser's WebSocket path on line 2.
 export function parseActivePort(text) {
   const [first, second] = String(text ?? "").split(/\r?\n/);
   const port = Number(first);
   if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
-  const wsPath = typeof second === "string" && /^\/devtools\/browser\/[A-Za-z0-9-]{1,100}$/.test(second.trim()) ? second.trim() : null;
+  const wsPath = typeof second === "string" && BROWSER_PATH.test(second.trim()) ? second.trim() : null;
   return { port, wsPath };
 }
 
@@ -103,10 +107,16 @@ export async function findEndpoint({ pid, bundleId }, { readCommand = commandLin
 
 // Whether `pid` itself listens on `port` (so a stale DevToolsActivePort or
 // another program's port is never used as this app's).
-export async function portOwnedBy(pid, port) {
+// The listener must be one 127.0.0.1 reaches (loopback or every address).
+export async function portOwnedBy(pid, port, { run = (args) => execFileAsync("/usr/sbin/lsof", args, { timeout: 5000 }) } = {}) {
   try {
-    const { stdout } = await execFileAsync("/usr/sbin/lsof", ["-nP", "-a", "-p", String(pid), `-iTCP:${port}`, "-sTCP:LISTEN", "-t"], { timeout: 5000 });
-    return stdout.split(/\s+/).includes(String(pid));
+    const { stdout } = await run(["-nP", "-a", "-p", String(pid), `-iTCP:${port}`, "-sTCP:LISTEN", "-F", "pn"]);
+    let owner = null;
+    for (const line of stdout.split("\n")) {
+      if (line.startsWith("p")) owner = line.slice(1);
+      else if (line.startsWith("n") && owner === String(pid) && new RegExp(`^(127\\.0\\.0\\.1|\\*|\\[::1\\]|\\[::\\]|localhost):${port}$`).test(line.slice(1))) return true;
+    }
+    return false;
   } catch {
     return false; // lsof exits 1 when nothing matches
   }
@@ -153,6 +163,7 @@ export async function browserPath({ port, wsPath }, { fetchJson = getJson } = {}
   if (url.protocol !== "ws:" || !["127.0.0.1", "localhost", "[::1]"].includes(url.hostname) || Number(url.port) !== port) {
     throw coded(`DevTools on port ${port} pointed somewhere else (${url.host}); not following it`, "no_devtools");
   }
+  if (!BROWSER_PATH.test(url.pathname)) throw coded(`DevTools on port ${port} named an unexpected endpoint`, "no_devtools");
   return url.pathname;
 }
 
@@ -374,39 +385,68 @@ export function pickTarget(targets, { target, hint } = {}) {
 // see or change it, and it uses the DOM's own functions, not ones the page
 // replaced). Inputs go in as JSON, never as code.
 function readScript(op, { selector, max, maxText }) {
-  const input = JSON.stringify({ op, selector: selector ?? null, max, maxText });
+  const input = JSON.stringify({ op, selector: selector ?? null, max, maxText, budget: MAX_RESULT_CHARS });
   return `(() => {
-  const { op, selector, max, maxText } = ${input};
+  const { op, selector, max, maxText, budget } = ${input};
+  // The DOM's own getters, not properties an element may shadow (a <form>
+  // with a field named "id" or "getAttribute").
+  const E = Element.prototype, H = HTMLElement.prototype;
+  const call = (proto, name, el, ...args) => Object.getOwnPropertyDescriptor(proto, name).value.apply(el, args);
+  const get = (proto, name, el) => Object.getOwnPropertyDescriptor(proto, name).get.call(el);
+  const tagOf = (e) => get(E, "tagName", e);
+  const attr = (e, a) => call(E, "getAttribute", e, a);
+  const isPassword = (e) => tagOf(e) === "INPUT" && String(attr(e, "type") ?? "").toLowerCase() === "password";
   const clip = (s, n) => { s = String(s ?? ""); return s.length > n ? s.slice(0, n) + "…" : s; };
   const squash = (s) => String(s ?? "").replace(/\\s+/g, " ").trim();
+  const textOf = (e) => (e instanceof HTMLElement ? get(H, "innerText", e) : get(Node.prototype, "textContent", e));
+  // outerHTML with password fields' value attributes taken out.
+  const htmlOf = (e) => {
+    const copy = call(Node.prototype, "cloneNode", e, true);
+    const all = [copy, ...call(E, "querySelectorAll", copy, "input")];
+    for (const x of all) if (x instanceof Element && isPassword(x)) call(E, "removeAttribute", x, "value");
+    return get(E, "outerHTML", copy);
+  };
   let els;
-  try { els = selector ? Array.from(document.querySelectorAll(selector)) : [document.body ?? document.documentElement]; }
+  try { els = selector ? Array.from(call(Document.prototype, "querySelectorAll", document, selector)) : [document.body ?? document.documentElement]; }
   catch (e) { return { error: "bad_selector", message: String(e && e.message || e) }; }
   const count = els.length;
   els = els.slice(0, max);
   const base = { url: location.href, title: document.title, count };
-  if (op === "html") return { ...base, items: els.map((e) => clip(e.outerHTML, maxText)) };
-  if (op === "text") return { ...base, items: els.map((e) => clip(e.innerText ?? e.textContent, maxText)) };
+  let used = 0, truncated = false;
+  const items = [];
   const attrs = ["role", "name", "aria-label", "title", "placeholder", "href", "type", "data-testid", "alt"];
-  return { ...base, items: els.map((e) => {
-    const r = e.getBoundingClientRect();
-    const style = getComputedStyle(e);
-    const out = { tag: e.tagName.toLowerCase() };
-    if (e.id) out.id = e.id;
-    const cls = typeof e.className === "string" ? e.className.trim().split(/\\s+/).filter(Boolean).slice(0, 6) : [];
-    if (cls.length) out.classes = cls;
-    for (const a of attrs) { const v = e.getAttribute(a); if (v != null && v !== "") out[a] = clip(v, 300); }
-    const text = squash(e.innerText ?? e.textContent);
-    if (text) out.text = clip(text, maxText);
-    const isPassword = e.tagName === "INPUT" && String(e.type).toLowerCase() === "password";
-    if ("value" in e && typeof e.value === "string" && !isPassword && /^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName)) out.value = clip(e.value, maxText);
-    if (isPassword) out.password = true;
-    if (e.checked === true) out.checked = true;
-    if (e.disabled === true) out.disabled = true;
-    out.visible = r.width > 0 && r.height > 0 && style.visibility !== "hidden" && style.display !== "none";
-    out.rect = [r.x, r.y, r.width, r.height].map(Math.round);
-    return out;
-  }) };
+  for (const e of els) {
+    if (used >= budget) { truncated = true; break; }
+    let item;
+    try {
+      if (op === "html") item = clip(htmlOf(e), maxText);
+      else if (op === "text") item = clip(textOf(e), maxText);
+      else {
+        const r = call(E, "getBoundingClientRect", e);
+        const style = getComputedStyle(e);
+        item = { tag: tagOf(e).toLowerCase() };
+        const id = get(E, "id", e);
+        if (id) item.id = String(id);
+        const cls = squash(attr(e, "class")).split(" ").filter(Boolean).slice(0, 6);
+        if (cls.length) item.classes = cls;
+        for (const a of attrs) { const v = attr(e, a); if (v != null && v !== "") item[a] = clip(v, 300); }
+        const text = squash(textOf(e));
+        if (text) item.text = clip(text, maxText);
+        const tag = tagOf(e);
+        if (isPassword(e)) item.password = true;
+        else if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") item.value = clip(e.value, maxText);
+        if (tag === "INPUT" && e.checked === true) item.checked = true;
+        if (call(E, "hasAttribute", e, "disabled")) item.disabled = true;
+        item.visible = r.width > 0 && r.height > 0 && style.visibility !== "hidden" && style.display !== "none";
+        item.rect = [r.x, r.y, r.width, r.height].map(Math.round);
+      }
+    } catch (error) {
+      item = op === "query" ? { tag: "?", error: clip(String(error && error.message || error), 200) } : "";
+    }
+    used += JSON.stringify(item).length;
+    items.push(item);
+  }
+  return { ...base, items, ...(truncated ? { truncated: true } : {}) };
 })()`;
 }
 

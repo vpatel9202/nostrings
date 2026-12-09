@@ -2838,32 +2838,118 @@ test("cdp: the client talks WebSocket and runs only the fixed read in an isolate
 });
 
 test("cdp: the fixed read returns elements, text and HTML, and never a password's value", async () => {
-  // Run the same script the page gets, against a tiny stand-in DOM.
+  // Run the same script the page gets, against a tiny stand-in DOM whose
+  // methods live on prototypes, as in a browser.
   const { runDomOp } = await import("../src/cdp.mjs");
-  const el = (tag, props = {}, attrs = {}) => ({ tagName: tag, id: "", className: "", innerText: "", outerHTML: `<${tag.toLowerCase()}>`, getAttribute: (a) => attrs[a] ?? null, getBoundingClientRect: () => ({ x: 1.4, y: 2.6, width: 10, height: 0 }), ...props });
-  const els = [el("BUTTON", { innerText: "  Send\n now ", id: "go", className: "a b" }, { "aria-label": "Send message" }), el("INPUT", { type: "password", value: "hunter22!" }), el("INPUT", { type: "text", value: "hello" })];
-  const document = { title: "T", body: el("BODY", { innerText: "all the text", outerHTML: "<body>x</body>" }), querySelectorAll: (s) => { if (s === "!!") throw new SyntaxError("not valid"); return els; } };
-  const sandbox = { document, location: { href: "https://x/" }, getComputedStyle: () => ({ visibility: "visible", display: "block" }) };
+  const sandbox = vm.createContext({});
+  vm.runInContext(`
+    class Node { get textContent() { return this._text ?? ""; } cloneNode() { const c = Object.create(Object.getPrototypeOf(this)); Object.assign(c, this, { _attrs: { ...this._attrs }, _kids: this._kids.map((k) => k.cloneNode()) }); return c; } }
+    class Element extends Node {
+      get tagName() { return this._tag; }
+      get id() { return this._attrs.id ?? ""; }
+      get outerHTML() { const a = Object.entries(this._attrs).map(([k, v]) => " " + k + '="' + v + '"').join(""); return "<" + this._tag.toLowerCase() + a + ">" + this._kids.map((k) => k.outerHTML).join("") + "</" + this._tag.toLowerCase() + ">"; }
+      getAttribute(a) { return this._attrs[a] ?? null; }
+      hasAttribute(a) { return a in this._attrs; }
+      removeAttribute(a) { delete this._attrs[a]; }
+      querySelectorAll() { const out = []; const walk = (n) => n._kids.forEach((k) => { out.push(k); walk(k); }); walk(this); return out; }
+      getBoundingClientRect() { return { x: 1.4, y: 2.6, width: 10, height: this._h ?? 0 }; }
+    }
+    class HTMLElement extends Element { get innerText() { return this._text ?? ""; } }
+    class Document { querySelectorAll(s) { if (s === "!!") throw new SyntaxError("not valid"); return els; } }
+    const make = (tag, attrs = {}, extra = {}) => Object.assign(new HTMLElement(), { _tag: tag, _attrs: attrs, _kids: [] }, extra);
+    const button = make("BUTTON", { id: "go", class: "a b", "aria-label": "Send message" }, { _text: "  Send\\n now " });
+    const password = make("INPUT", { type: "password", value: "hunter22!" }, { value: "hunter22!" });
+    const plain = make("INPUT", { type: "text" }, { value: "hello" });
+    // A form whose named fields shadow id and getAttribute.
+    const form = make("FORM", {}, { _kids: [password], _text: "" });
+    Object.defineProperties(form, { id: { value: { shadow: true } }, tagName: { value: { shadow: true } }, getAttribute: { value: () => "shadowed" } });
+    const els = [button, password, plain, form];
+    var document = Object.assign(new Document(), { title: "T", body: make("BODY", {}, { _text: "all the text", _kids: [form] }) });
+    var location = { href: "https://x/" };
+    var getComputedStyle = () => ({ visibility: "visible", display: "block" });
+  `, sandbox);
   const conn = {
     async send(method, params) {
       if (method === "Target.getTargets") return { targetInfos: [{ targetId: "P", type: "page", title: "T", url: "https://x/" }] };
       if (method === "Target.attachToTarget") return { sessionId: "S" };
       if (method === "Page.getFrameTree") return { frameTree: { frame: { id: "F" } } };
       if (method === "Page.createIsolatedWorld") return { executionContextId: 1 };
-      if (method === "Runtime.evaluate") return { result: { value: JSON.parse(JSON.stringify(vm.runInNewContext(params.expression, sandbox))) } };
+      if (method === "Runtime.evaluate") return { result: { value: JSON.parse(JSON.stringify(vm.runInContext(params.expression, sandbox))) } };
       return {};
     },
   };
   const q = await runDomOp(conn, { op: "query", selector: "*", max: 10, maxText: 300 });
-  assert.equal(q.count, 3);
+  assert.equal(q.count, 4);
   assert.deepEqual(q.items[0], { tag: "button", id: "go", classes: ["a", "b"], "aria-label": "Send message", text: "Send now", visible: false, rect: [1, 3, 10, 0] });
   assert.equal(q.items[1].value, undefined);
   assert.equal(q.items[1].password, true);
   assert.equal(q.items[2].value, "hello");
+  assert.deepEqual(q.items[3], { tag: "form", visible: false, rect: [1, 3, 10, 0] }, "shadowing fields don't fool the read");
   assert.equal((await runDomOp(conn, { op: "query", selector: "*", max: 1, maxText: 300 })).items.length, 1);
   assert.deepEqual((await runDomOp(conn, { op: "text", max: 10, maxText: 5 })).items, ["all t…"]);
-  assert.deepEqual((await runDomOp(conn, { op: "html", max: 10, maxText: 100 })).items, ["<body>x</body>"]);
+  const html = (await runDomOp(conn, { op: "html", max: 10, maxText: 1000 })).items[0];
+  assert.match(html, /type="password"/);
+  assert.doesNotMatch(html, /hunter22/, "a password's value attribute is taken out of HTML");
   await assert.rejects(runDomOp(conn, { op: "query", selector: "!!", max: 1, maxText: 1 }), { code: "bad_request", message: /Bad CSS selector/ });
+});
+
+test("cdp: the port must be the app's own, on an address 127.0.0.1 reaches", async () => {
+  const { portOwnedBy } = await import("../src/cdp.mjs");
+  const lsof = (out) => ({ run: async () => ({ stdout: out }) });
+  assert.equal(await portOwnedBy(7, 9222, lsof("p7\nn127.0.0.1:9222\n")), true);
+  assert.equal(await portOwnedBy(7, 9222, lsof("p7\nn*:9222\n")), true);
+  assert.equal(await portOwnedBy(7, 9222, lsof("p7\nn[::1]:9222\n")), true);
+  assert.equal(await portOwnedBy(7, 9222, lsof("p7\nn10.0.0.5:9222\n")), false);
+  assert.equal(await portOwnedBy(7, 9222, lsof("p8\nn127.0.0.1:9222\n")), false);
+  assert.equal(await portOwnedBy(7, 9222, lsof("p7\nn127.0.0.1:92220\n")), false);
+  assert.equal(await portOwnedBy(7, 9222, { run: async () => { throw new Error("exit 1"); } }), false);
+});
+
+// A real Chromium, when this machine has one (CI runners have Chrome):
+// discovery from its own flags, the lsof check (macOS), and the reads.
+const CHROMES = [process.env.NOSTRINGS_TEST_CHROME, "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/opt/pw-browsers/chromium-1243/chrome-linux64/chrome"].filter(Boolean);
+test("cdp: reads a real Chromium page started with a debugging port", { timeout: 60_000 }, async (t) => {
+  const fsm = await import("node:fs");
+  const osm = await import("node:os");
+  const pathm = await import("node:path");
+  const { spawn } = await import("node:child_process");
+  const exe = CHROMES.find((p) => fsm.existsSync(p));
+  if (!exe) return t.skip("no Chrome or Chromium here");
+  const { findEndpoint, portOwnedBy, browserPath, CdpConnection, runDomOp } = await import("../src/cdp.mjs");
+  const dir = fsm.mkdtempSync(pathm.join(osm.tmpdir(), "ns-cdp-"));
+  fsm.writeFileSync(pathm.join(dir, "p.html"), `<title>Fixture page</title><h1>Hello DOM</h1><button aria-label="Send message">Send</button><input type="password" value="hunter22!"><input id="n" value="typed"><script>document.querySelectorAll = () => { throw new Error("page replaced it"); };</script>`);
+  const child = spawn(exe, ["--headless=new", "--no-sandbox", "--no-first-run", "--no-default-browser-check", `--user-data-dir=${dir}`, "--remote-debugging-port=0", `file://${pathm.join(dir, "p.html")}`], { stdio: "ignore" });
+  let conn;
+  try {
+    let endpoint = null;
+    for (let i = 0; i < 100 && !endpoint; i++) {
+      await new Promise((r) => setTimeout(r, 200));
+      endpoint = await findEndpoint({ pid: child.pid, bundleId: "test" });
+    }
+    assert.ok(endpoint, "found the port from --remote-debugging-port=0 and DevToolsActivePort");
+    if (process.platform === "darwin") assert.equal(await portOwnedBy(child.pid, endpoint.port), true);
+    conn = await CdpConnection.connect(endpoint.port, await browserPath(endpoint));
+    let targets = [];
+    for (let i = 0; i < 50 && !targets.some((x) => x.title === "Fixture page"); i++) {
+      await new Promise((r) => setTimeout(r, 200));
+      targets = (await runDomOp(conn, { op: "targets" })).targets;
+    }
+    const target = "Fixture page";
+    const q = await runDomOp(conn, { op: "query", selector: "button, input, h1", target, max: 10, maxText: 300 });
+    assert.equal(q.count, 4, "the page's replaced querySelectorAll did not affect the read");
+    assert.equal(q.items.find((e) => e.tag === "button")["aria-label"], "Send message");
+    assert.equal(q.items.find((e) => e.password)?.value, undefined);
+    assert.equal(q.items.find((e) => e.id === "n").value, "typed");
+    assert.match((await runDomOp(conn, { op: "text", target, max: 1, maxText: 1000 })).items[0], /Hello DOM/);
+    const html = (await runDomOp(conn, { op: "html", target, max: 1, maxText: 10_000 })).items[0];
+    assert.match(html, /type="password"/);
+    assert.doesNotMatch(html, /hunter22/);
+  } finally {
+    conn?.close();
+    child.kill("SIGKILL");
+    await new Promise((r) => setTimeout(r, 300));
+    fsm.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("broker: app.dom needs the app's approval, its own port, and asks first under macos:devtools", async () => {
@@ -2876,7 +2962,7 @@ test("broker: app.dom needs the app's approval, its own port, and asks first und
       find: async ({ pid, bundleId }) => (order.push(["find", pid, bundleId]), endpoint),
       owns: async (pid, port) => (order.push(["owns", pid, port]), owner),
       browserPath: async (e) => e.wsPath,
-      connect: async (port, wsPath) => (order.push(["connect", port, wsPath]), conn),
+      connect: async (port, wsPath) => (order.push(["connect", port, wsPath]), await new Promise((r) => setTimeout(r, 20)), conn),
       run: async (c, params) => (order.push(["run", params]), { count: 2, items: [] }),
     };
     const h = await brokerHarness({ handlers: { isActive: () => ({ active: false }), approveSurface: () => ({}) }, devtools });
@@ -2889,7 +2975,7 @@ test("broker: app.dom needs the app's approval, its own port, and asks first und
     assert.match(surface.reason, /DevTools/);
     assert.deepEqual(order.slice(0, 3), [["find", 4242, "dev.nostrings.fake"], ["owns", 4242, 9222], ["connect", 9222, "/devtools/browser/z"]]);
     assert.equal(order[3][1].max, 500, "max is capped");
-    // A second read reuses the connection but asks the helper again.
+    // Later reads, even two at once, reuse the connection but ask the helper again.
     await h.call("nostrings", "dom", { pid: 4242, op: "targets" });
     assert.equal(order.filter(([k]) => k === "connect").length, 1);
     assert.equal(h.host.calls.filter(([m]) => m === "approveSurface").length, 2);
@@ -2897,6 +2983,7 @@ test("broker: app.dom needs the app's approval, its own port, and asks first und
     assert.equal((await h.call("nostrings", "dom", { pid: 4242, op: "evaluate" })).error.code, "bad_request");
     assert.equal((await h.call("nostrings", "dom", { pid: 4242, op: "query", selector: "x".repeat(1001) })).error.code, "bad_request");
     assert.equal((await h.call("nostrings", "dom", { op: "targets" })).error.code, "bad_request");
+    assert.equal((await h.call("nostrings", "dom", { pid: 4242, op: "query", selector: "input[type=password][ VALUE^='a']" })).error.code, "bad_request");
     await h.finish();
 
     // No port, or a port another process holds: no_devtools, and no approval asked.

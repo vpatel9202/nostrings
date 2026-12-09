@@ -216,7 +216,7 @@ export class Broker {
   #cdp = new Map(); // pid -> {port, conn}: one DevTools connection per app, kept for the session
 
   constructor({ runner, client = "An agent", imageMode = "inline", host, createDevice = (options) => createDeviceBackend(options), onExit, openBundle, readKeychain, leases, devtools } = {}) {
-    this.#devtools = { find: findEndpoint, owns: portOwnedBy, browserPath, connect: (port, wsPath) => CdpConnection.connect(port, wsPath), run: runDomOp, ...devtools };
+    this.#devtools = { find: findEndpoint, owns: portOwnedBy, browserPath, connect: (port, wsPath, options) => CdpConnection.connect(port, wsPath, options), run: runDomOp, ...devtools };
     this.#leases = leases ?? new Leases({ client });
     this.#readKeychain = readKeychain ?? readKeychainItem;
     this.#openBundle = openBundle ?? ((bundleId) => execFileAsync("/usr/bin/open", ["-b", bundleId], { timeout: 20_000 }));
@@ -968,6 +968,9 @@ export class Broker {
     if (!Number.isInteger(pid) || pid <= 0) throw coded("Refused: app.dom needs an app", "bad_request");
     if (!DOM_OPS.has(raw.op)) throw coded("Refused: unknown dom op", "bad_request");
     if (raw.selector != null && (typeof raw.selector !== "string" || !raw.selector || raw.selector.length > MAX_SELECTOR)) throw coded(`Refused: the selector must be a CSS selector of 1 to ${MAX_SELECTOR} characters`, "bad_request");
+    // [value...] matches on a field's value attribute, which can hold a
+    // password; a count of matches would give it away a character at a time.
+    if (raw.selector != null && /\[\s*value/i.test(raw.selector.replace(/\\./g, ""))) throw coded("Refused: selectors on the value attribute are not allowed (it can hold a password); read values with app.dom.query()", "bad_request");
     if (raw.target != null && (typeof raw.target !== "string" || raw.target.length > 300)) throw coded("Refused: bad target", "bad_request");
     const hint = typeof raw.hint === "string" ? raw.hint.slice(0, 300) : undefined;
     const max = Number.isInteger(raw.max) ? Math.min(Math.max(raw.max, 1), MAX_ELEMENTS) : 50;
@@ -999,21 +1002,45 @@ export class Broker {
       reason: "Reading a page through DevTools can show anything in it, including messages and text the window does not show.",
     });
     const cached = this.#cdp.get(pid);
-    if (cached && !cached.conn.closed) {
-      await approve();
-      return cached.conn;
+    if (cached) {
+      // A connection made, or being made, by an earlier read (two reads at
+      // once share one, so Chrome asks once).
+      let conn = null;
+      try {
+        conn = await cached.pending;
+      } catch {}
+      if (conn && !conn.closed) {
+        await approve();
+        return conn;
+      }
+      if (this.#cdp.get(pid) === cached) this.#cdp.delete(pid);
     }
+    const entry = { pending: this.#connectDevtools(pid, bundleId, approve) };
+    this.#cdp.set(pid, entry);
+    try {
+      return await entry.pending;
+    } catch (error) {
+      if (this.#cdp.get(pid) === entry) this.#cdp.delete(pid);
+      throw error;
+    }
+  }
+
+  async #connectDevtools(pid, bundleId, approve) {
     const endpoint = await this.#devtools.find({ pid, bundleId });
     const how = "Start the app with --remote-debugging-port=<port> (Electron apps and other Chromium browsers), or in Chrome 144+ turn on remote debugging at chrome://inspect/#remote-debugging. nostrings never opens a port itself.";
     if (!endpoint) throw coded(`${bundleId} has no DevTools port open. ${how}`, "no_devtools");
     if (!(await this.#devtools.owns(pid, endpoint.port))) throw coded(`Port ${endpoint.port} is not held by ${bundleId} (pid ${pid}); the app may have restarted without it. ${how}`, "no_devtools");
     await approve();
-    const wsPath = await this.#devtools.browserPath(endpoint);
-    const conn = await this.#devtools.connect(endpoint.port, wsPath);
-    this.#cdp.set(pid, { port: endpoint.port, conn });
-    conn.onClose?.(() => {
-      if (this.#cdp.get(pid)?.conn === conn) this.#cdp.delete(pid);
-    });
+    // Chrome's toggle may hold the connection until the user answers its own prompt.
+    const options = endpoint.source === "chrome" ? { timeout: 120_000 } : {};
+    let conn;
+    try {
+      conn = await this.#devtools.connect(endpoint.port, await this.#devtools.browserPath(endpoint), options);
+    } catch (error) {
+      // A DevToolsActivePort left from an earlier run can name an old path on the same port.
+      if (!endpoint.wsPath || !/HTTP 404/.test(String(error?.message))) throw error;
+      conn = await this.#devtools.connect(endpoint.port, await this.#devtools.browserPath({ ...endpoint, wsPath: null }), options);
+    }
     this.#log({ app: bundleId, action: "devtools connect", port: endpoint.port, source: endpoint.source });
     return conn;
   }
@@ -1049,13 +1076,7 @@ export class Broker {
       }
     }
     this.#devices.clear();
-    for (const { conn } of this.#cdp.values()) {
-      try {
-        conn.close();
-      } catch {
-        // already closed
-      }
-    }
+    for (const { pending } of this.#cdp.values()) pending.then((conn) => conn.close(), () => {});
     this.#cdp.clear();
     try {
       this.#host.close?.();
