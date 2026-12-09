@@ -2010,7 +2010,7 @@ test("getScreenshot refuses a format or quality typo before calling the backend"
 
 // A macOS app whose OK button counts presses, unless `drop` is set (a dropped
 // click); its text field takes typed text. Records calls and printed lines.
-function effectApp({ drop = false, effectCheck, nodes: extra } = {}) {
+function effectApp({ drop = false, effectCheck, nodes: extra, truncated = false, abort } = {}) {
   const state = { count: 0, name: "", drop, late: false, hitRole: "AXButton" };
   const calls = [];
   const printed = [];
@@ -2036,12 +2036,13 @@ function effectApp({ drop = false, effectCheck, nodes: extra } = {}) {
         if (method === "windows") return [{ index: 0, windowId: 7, frame: [0, 0, 200, 300], scale: 2, title: "Counter", focused: true }];
         if (method === "axTree") {
           if (state.late) { state.late = false; state.count += 1; }
-          return { window: { title: "Counter", windowId: 7 }, nodes: nodes() };
+          if (abort?.armed) throw Object.assign(new Error("stopped by user"), { name: "Stopped" });
+          return { window: { title: "Counter", windowId: 7 }, nodes: nodes(), truncated };
         }
-        if (method === "elementFrame") return { frame: nodes().find((n) => n.i === params.index).frame };
+        if (method === "elementFrame") return { frame: nodes().find((n) => n.i === params.index)?.frame ?? [150, 250, 20, 20] };
         if (method === "hitTest") return { index: 2, role: state.hitRole, actions: ["AXPress"] };
         if (method === "actionNames") return { actions: ["AXPress"] };
-        if (method === "performAction") { if (!state.drop) state.count += 1; return {}; }
+        if (method === "performAction") { if (abort) abort.armed = true; if (!state.drop) state.count += 1; return {}; }
         if (method === "click") return {};
         if (method === "activate" || method === "isActive") return { active: true };
         if (method === "type") { if (!state.drop) state.name += params.text; return {}; }
@@ -2158,4 +2159,51 @@ test("effectFingerprint sees window titles and opened windows, not frames", () =
   assert.notEqual(effectFingerprint(w, tree("A", "2"), 7).fp, base);
   assert.notEqual(effectFingerprint(w, tree("B", "1"), 7).fp, base);
   assert.notEqual(effectFingerprint([...w, { windowId: 8, title: "Dialog" }], tree("A", "1"), 7).fp, base);
+});
+
+test("no effect check on truncated trees, cut long text, elements outside the read, or an old baseline", async () => {
+  {
+    const { app, printed } = effectApp({ drop: true, truncated: true });
+    await app.getAXState();
+    await app.click(2);
+    assert.equal(app.lastEffect, null);
+    assert.deepEqual(noEffect(printed), []);
+  }
+  {
+    const long = "x".repeat(160) + "…";
+    const nodes = [{ i: 0, d: 0, role: "AXWindow", title: "Doc", frame: [0, 0, 200, 300] }, { i: 1, d: 1, role: "AXStaticText", value: "Doc" }, { i: 3, d: 1, role: "AXTextArea", value: long, focused: true, frame: [10, 70, 100, 20] }];
+    const { app, printed } = effectApp({ drop: true, nodes });
+    await app.getAXState();
+    await app.typeText("more");
+    await app.getAXState({ emit: false });
+    await app.setValue(3, "y");
+    assert.deepEqual(noEffect(printed), []);
+  }
+  {
+    const { app, printed } = effectApp({ drop: true });
+    await app.getAXState();
+    await app.click(42); // not in the window the baseline read
+    assert.equal(app.lastEffect, null);
+    assert.deepEqual(noEffect(printed), []);
+  }
+  {
+    const { app, printed } = effectApp({ drop: true });
+    const realNow = Date.now;
+    try {
+      await app.getAXState();
+      Date.now = () => realNow() + 61_000;
+      await app.click(2);
+    } finally {
+      Date.now = realNow;
+    }
+    assert.equal(app.lastEffect, null);
+    assert.deepEqual(noEffect(printed), []);
+  }
+});
+
+test("a stop during the effect check stops the action", async () => {
+  const abort = { armed: false };
+  const { app } = effectApp({ abort });
+  await app.getAXState();
+  await assert.rejects(app.click(2), (e) => e.name === "Stopped");
 });

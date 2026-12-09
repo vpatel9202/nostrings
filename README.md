@@ -68,7 +68,7 @@ await clock.getAXState();
 - **Says when a click did nothing.** After a click, `typeText` or `setValue`,
   nostrings compares the window with the last read. If nothing changed, one
   line says so, so the agent does not assume the step worked. A change prints
-  nothing extra.
+  nothing extra. (New; unit-tested, not yet run on a Mac or phone.)
 - **Hidden actions, one call.** Row actions that apps tuck behind swipes and
   hover buttons (archive, flag, delete) are accessibility actions. Reads list
   them by name and `app.performSecondaryAction(i, "Archive")` runs them, with

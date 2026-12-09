@@ -92,18 +92,28 @@ const READ_METHODS = new Set(["windows", "otherSpaceWindows", "axTree", "actionN
 
 // Roles where a click only places the caret or takes focus, which a read
 // does not show: the effect check says nothing about clicks on them.
-const TEXT_INPUT_ROLES = new Set(["AXTextField", "AXTextArea", "AXComboBox", "AXSecureTextField", "AXSearchField"]);
+const TEXT_INPUT_ROLES = new Set(["AXTextField", "AXTextArea", "AXComboBox", "AXSecureTextField", "AXSearchField", "AXWebArea", "AXMenuBarItem"]);
+// (A menu bar item opens a menu outside the window, which the check's read
+// leaves out, so it is skipped with the text inputs.)
+
+// A baseline older than this is not compared: the app or the user may have
+// changed the window and changed it back since.
+const EFFECT_BASELINE_MS = 60_000;
 
 // What the effect check compares before and after an action: the app's
 // windows (ids and titles) and the target window's tree as a read prints it,
-// hashed. `small` marks a drawn screen (two elements or fewer), where the
-// tree can't show a change; `secure` a focused password field, whose value
-// a read may not show either.
+// hashed. `small` marks a drawn screen (two elements or fewer) and
+// `truncated` a tree cut at maxNodes, where the tree can't show every
+// change; `secure` a focused password field, whose value a read may not
+// show; `cut` the indices whose text was cut at maxText ("…"), where typing
+// at the end changes nothing a read shows; `indices` what the tree holds.
 export function effectFingerprint(windows, tree, key) {
   const sig = (windows ?? []).map((w) => `${w.windowId ?? w.index}:${w.title ?? ""}`).join("|");
   const fp = createHash("sha1").update(`${sig}\n${tree.window?.title ?? ""}\n${formatTree(tree.nodes).join("\n")}`).digest("hex");
   const secure = tree.nodes.some((n) => n.focused && (n.role === "AXSecureTextField" || n.subrole === "AXSecureTextField"));
-  return { key, fp, small: tree.nodes.length <= 2, secure, title: tree.window?.title ?? "" };
+  const cut = new Set(tree.nodes.filter((n) => typeof n.value === "string" && n.value.endsWith("…")).map((n) => n.i));
+  const focusedCut = tree.nodes.some((n) => n.focused && cut.has(n.i));
+  return { key, fp, at: Date.now(), small: tree.nodes.length <= 2, truncated: tree.truncated === true, secure, cut, focusedCut, indices: new Set(tree.nodes.map((n) => n.i)), title: tree.window?.title ?? "" };
 }
 
 // A repeat OCR of the same window prints only text that is new, and how much
@@ -332,16 +342,23 @@ export class App {
   // pays nothing. An unchanged window is looked at once more after 300 ms,
   // for apps that update late, before the notice is printed.
   async #checkEffect(action, detail, before, check) {
-    if (this.#ctx.config.effectCheck === false || check.skip || before.small) return;
-    if (action === "typeText" && before.secure) return;
+    if (this.#ctx.config.effectCheck === false || check.skip || before.small || before.truncated) return;
+    if (Date.now() - before.at > EFFECT_BASELINE_MS) return;
+    // An element the baseline doesn't hold (another window, the menu bar)
+    // can change without this window changing.
+    if (check.index != null && !before.indices.has(check.index)) return;
+    if (action === "typeText" && (before.secure || before.focusedCut)) return;
+    if (action === "setValue" && before.cut.has(check.index)) return;
     let after;
     for (const wait of [0, 300]) {
       if (wait) await new Promise((r) => setTimeout(r, wait));
       try {
         after = await this.#effectState(check.window);
-      } catch {
+      } catch (error) {
+        if (error?.name === "Stopped" || error?.code === "stopped") throw error;
         return; // the app closed or stopped answering: nothing to compare
       }
+      if (after.truncated) return;
       if (after.key !== before.key || after.fp !== before.fp) {
         this.lastEffect = "changed";
         this.#seen = after;
@@ -905,7 +922,7 @@ export class App {
     const modList = [].concat(modifiers);
     const mods = modList.length ? parseKeys(`${modList.join("+")}+a`)[0].mods : [];
     // Double clicks select text, which a read doesn't show: not checked.
-    const check = count === 1 ? { window: options.window } : null;
+    const check = count === 1 ? { window: options.window, index: Number.isInteger(target) ? target : null } : null;
     return this.#act("click", { target: describeTarget(target), button, count }, async () => {
       // A plain click on an index is pressed through accessibility, where
       // the element's place does not matter, so it skips the Android wait.
@@ -1445,7 +1462,7 @@ export class App {
   }
 
   async setValue(index, value) {
-    return this.#act("setValue", { target: `#${index}` }, async () => { this.#axRoute(await this.#call("setValue", { index, value, ...this.#guard() })); }, {});
+    return this.#act("setValue", { target: `#${index}` }, async () => { this.#axRoute(await this.#call("setValue", { index, value, ...this.#guard() })); }, { index });
   }
 
   async focus(index) {

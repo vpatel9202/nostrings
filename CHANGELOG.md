@@ -8,11 +8,13 @@
   says `(no visible change: ...)`, so an agent does not assume a dropped
   click worked. `app.lastEffect` is `"changed"`, `"none"` or `null`, and
   `actions.log` gets a `noEffect` line. It runs only after a plain read or
-  an earlier check, skips double clicks, text-field clicks, password fields
-  and drawn screens, and costs one silent tree read per checked action.
-  `"effectCheck": false` turns it off. Same check on macOS and Android;
-  unit-tested with fake backends, the `smoke --macos` check is not yet run
-  on a Mac.
+  an earlier check (at most 60 s old), skips cases a read can't show
+  (double clicks, text-field and web-area clicks, menu bar items, password
+  fields, text cut at `ax.maxTextLength`, truncated trees, drawn screens),
+  and costs one silent tree read per checked action. `"effectCheck": false`
+  turns it off. The JS code is shared by macOS and Android; unit-tested
+  with fake backends only, the `smoke --macos` check and Android are not
+  yet run.
 
 - Config typos are no longer ignored. A word setting outside its choices
   (`"input": "fg"`, `"screenshot": {"format": "jpg"}`, `androidScreen`) or a
