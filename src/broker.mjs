@@ -111,6 +111,8 @@ export function checkParams(params, depth = 0, maxNumber = MAX_NUMBER) {
   if (!isPlainObject(params)) return params;
   const out = {};
   for (const [key, value] of Object.entries(params)) {
+    // JSON.parse makes `__proto__` an own key; assigning it would set out's prototype.
+    if (key === "__proto__") throw coded("Refused: a param is named __proto__", "bad_request");
     let v = checkParams(value, depth + 1, maxNumber);
     if (depth === 0 && typeof v === "number" && Object.hasOwn(CLAMPS, key)) {
       if (v < 0) throw coded(`Refused: ${key} cannot be negative`, "bad_request");
@@ -418,10 +420,12 @@ export class Broker {
       const raw = isPlainObject(message.params) ? message.params : {};
       let params;
       if (target === "device" && method === "_callAppFunction") {
-        const { params: payload, ...controls } = raw;
+        const { params: payload, timeout, ...controls } = raw;
         params = checkParams(controls);
         // The app's schema owns payload numbers, not the GUI coordinate cap.
-        params.params = checkParams(payload, 1, Infinity);
+        if (payload !== undefined) params.params = checkParams(payload, 1, Infinity);
+        // The backend allows up to 300000 ms; the 60 s action clamp would cut it silently.
+        if (timeout !== undefined) params.timeout = checkParams(timeout, 1);
       } else params = checkParams(raw);
       if ((target === "host" || target === "device") && !isRead(method) && promptOpen()) {
         throw coded("Refused: an approval dialog is open; nothing acts until the user answers it.", "busy");

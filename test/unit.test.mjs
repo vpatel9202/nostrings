@@ -1464,12 +1464,33 @@ test("Android AppFunctions: payload nesting and array limits still apply", async
   });
 });
 
+test("Android AppFunctions: a timeout over 60 s reaches the device unclamped", async () => {
+  await withHome("nostrings-function-timeout-", async () => {
+    const calls = [];
+    const device = { label: "Phone", info: null, close() {}, async callAppFunction(...args) { calls.push(args); return {}; } };
+    const h = await brokerHarness({ createDevice: () => device });
+    try {
+      const reply = await h.call("device", "_callAppFunction", { package: "com.example.notes", id: "createNote", params: {}, timeout: 240_000 });
+      assert.equal(reply.error, undefined, JSON.stringify(reply));
+      assert.deepEqual(calls, [["com.example.notes", "createNote", {}, { timeout: 240_000 }]]);
+    } finally {
+      await h.finish();
+    }
+  });
+});
+
 test("Android AppFunctions: payload numbers must still be finite", async () => {
   const { checkParams } = await import("../src/broker.mjs");
   for (const value of [NaN, Infinity, -Infinity]) {
     assert.throws(() => checkParams({ nested: [value] }, 1, Infinity), { code: "bad_request" });
   }
   assert.throws(() => checkParams({ x: 1e9 }), { code: "bad_request" });
+});
+
+test("broker: a __proto__ key cannot smuggle params past the checks", async () => {
+  const { checkParams } = await import("../src/broker.mjs");
+  assert.throws(() => checkParams(JSON.parse('{"__proto__":{"timeout":9000000}}')), { code: "bad_request" });
+  assert.throws(() => checkParams(JSON.parse('{"params":{"__proto__":{"at":1}}}'), 0, Infinity), { code: "bad_request" });
 });
 
 test("JsonLines: messages, split chunks, invalid lines and the line cap", async () => {

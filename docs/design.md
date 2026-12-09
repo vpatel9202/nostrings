@@ -139,7 +139,8 @@ repeat fields have tighter caps. AppFunctions payloads are app-owned JSON,
 so their numbers are only checked for finiteness: timestamps and large ids
 are valid inputs for an app's schema. This exception applies only to the
 device call's nested `params`, with the same nesting and array-length limits.
-The surrounding control fields keep their usual checks.
+The surrounding control fields keep their usual checks, except that its
+`timeout` skips the 60 s action clamp; the backend caps it at 300000 ms.
 
 A timeout first makes the broker refuse the cell's requests and tells the
 runner to stop at its next action; if the script still has not stopped after
