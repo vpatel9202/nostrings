@@ -8,9 +8,9 @@
   marketplace; see docs/agents.md#plugins. On a Mac, `npx -y nostrings setup`
   still has to run once for the permissions, and the missing-helper error now
   names that command. `npm run version:bump` also updates the plugin
-  manifests. Installed and listed from a local checkout with Claude Code
-  2.1.340 and Codex CLI 0.174.0 on Linux; Antigravity and a GitHub install are
-  untested.
+  manifests. Installed from GitHub and listed with Claude Code 2.1.340 and
+  Codex CLI 0.174.0 on Linux; Antigravity and a GUI run on a Mac through the
+  plugin are untested.
 
 - Tables, outlines and lists show their size in reads, for example
   `12 table "Files" (200 rows, 3 columns)`, and `nodes()`/`find()` records

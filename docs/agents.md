@@ -55,14 +55,15 @@ marketplace), `.codex-plugin/` with `.agents/plugins/marketplace.json`
 sharing `skills/nostrings`. `npm run version:bump` keeps their versions and
 the pinned `nostrings@X.Y.Z` in step with `package.json`.
 
-Tested 2026-12-09 on Linux, from a local checkout: Claude Code 2.1.340
+Tested 2026-12-09 on Linux, from a local checkout and from this GitHub
+repository (on the PR branch): Claude Code 2.1.340
 (`claude plugin validate` passes; `claude plugin install nostrings
 --marketplace <path>` installs and enables it, `claude mcp list` shows
 `plugin:nostrings:nostrings`, and `npx -y nostrings@0.7.0 mcp` answers
 `tools/list` with `js`) and Codex CLI 0.174.0 (`codex plugin marketplace add <path>`,
 `codex plugin add nostrings@nostrings`; `codex mcp list` shows the server).
-Not yet tested: installing from GitHub, Antigravity at all, and a GUI run
-through a plugin-installed server on a Mac.
+Not yet tested: Antigravity at all, and a GUI run through a
+plugin-installed server on a Mac.
 
 ## The MCP server
 
