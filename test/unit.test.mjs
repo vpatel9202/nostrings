@@ -1476,7 +1476,7 @@ async function brokerHarness({ handlers = {}, openBundle, createDevice, readKeyc
     broker.kill();
     return result;
   };
-  return { broker, host, sent, send, reply, call, finish };
+  return { broker, host, sent, lines, done, send, reply, call, finish };
 }
 
 test("broker: one request at a time; Escape refuses the queued ones", async () => {
@@ -2394,6 +2394,108 @@ test("app.typeSecret sends the name, never a text param, and logs the name", asy
   assert.equal(sent.secret, "gh");
   assert.equal("text" in sent, false);
   await assert.rejects(() => app.typeSecret(""), /secret name/);
+});
+
+// --- Run trace (competitor gap 9).
+
+test("trace: one folder per session with cells, requests, results and images; secrets never in it", async () => {
+  const fsm = await import("node:fs");
+  const pathm = await import("node:path");
+  const { listTraces, readTrace, writeHtml } = await import("../src/trace.mjs");
+  const value = "trace-secret-VALUE-123";
+  const png = Buffer.from("89504e470d0a1a0a", "hex").toString("base64");
+  process.env.NS_UNIT_SECRET = value;
+  try {
+    await withSecretsConfig({ gh: { env: "NS_UNIT_SECRET", apps: ["dev.nostrings.fake"] } }, async () => {
+      const h = await brokerHarness({
+        handlers: {
+          type: () => ({ route: "background" }),
+          axTree: () => ({ nodes: [{ i: 1, role: "AXTextField", value: `has ${value}` }] }),
+          screenshot: () => ({ data: png, mimeType: "image/png", width: 1, height: 1 }),
+          click: () => {
+            throw Object.assign(new Error(`no button near ${value}`), { code: "not_found" });
+          },
+        },
+      });
+      assert.equal((await h.call("host", "type", { pid: 4242, secret: "gh" })).error, undefined);
+      await h.call("host", "axTree", { pid: 4242 });
+      await h.call("host", "type", { pid: 4242, text: "x".repeat(5000) });
+      const shot = await h.call("host", "screenshot", { pid: 4242 });
+      await h.call("host", "click", { pid: 4242, x: 1, y: 1 });
+      h.lines.emit("message", { op: "show", ref: shot.imageRef });
+      const evalMsg = h.sent.find((m) => m.op === "eval");
+      assert.equal("trace" in evalMsg.config, false, "the runner does not get the trace setting");
+      h.lines.emit("message", { op: "done", id: evalMsg.id, ok: true, content: [{ type: "text", text: `typed; field reads ${value}` }, { type: "image", ref: shot.imageRef }, { type: "image", ref: shot.imageRef }] });
+      const result = await h.done;
+      assert.equal(result.ok, true);
+      assert.match(result.content[0].text, /^nostrings note: this session's run trace is in .*traces/, "the first traced call says where the trace is");
+      h.broker.kill();
+
+      const [dir] = listTraces();
+      assert.ok(dir, "a trace folder");
+      const raw = fsm.readFileSync(pathm.join(dir, "trace.jsonl"), "utf8");
+      assert.equal(raw.includes(value), false, "no secret value in the trace");
+      const records = readTrace(dir);
+      assert.deepEqual(records.map((r) => r.type), ["session", "cell", "call", "call", "call", "call", "call", "result"]);
+      const calls = records.filter((r) => r.type === "call");
+      assert.deepEqual(calls[0].params, { secret: "gh" });
+      assert.equal(calls[0].app, "dev.nostrings.fake");
+      assert.equal(calls[0].route, "background");
+      assert.ok(Number.isInteger(calls[0].ms));
+      assert.equal(calls[1].result.nodes[0].value, "has [secret gh]");
+      assert.match(calls[2].params.text, /^x{2000}\n… \(3000 more characters not traced\)$/, "typed text is capped");
+      assert.deepEqual(calls[3].result, { image: "image/png", width: 1, height: 1 });
+      assert.equal(calls[4].error.code, "not_found");
+      assert.equal(calls[4].error.message, "no button near [secret gh]");
+      const end = records.at(-1);
+      assert.match(end.text, /field reads \[secret gh\]/);
+      assert.deepEqual(end.images, ["images/cell1-1.png"], "an image named twice is saved once");
+      assert.ok(fsm.existsSync(pathm.join(dir, "images", "cell1-1.png")));
+      if (process.platform !== "win32") assert.equal(fsm.statSync(pathm.join(dir, "trace.jsonl")).mode & 0o777, 0o600);
+      const html = fsm.readFileSync(writeHtml(dir), "utf8");
+      assert.match(html, /<img src="images\/cell1-1.png"/);
+      assert.match(html, /not_found/);
+      assert.equal(html.includes(value), false);
+      assert.equal(/<script/i.test(html), false);
+    }, { trace: { enabled: true } });
+  } finally {
+    delete process.env.NS_UNIT_SECRET;
+  }
+});
+
+test("trace: off by default; NOSTRINGS_TRACE turns it on; keep prunes old folders; html escapes", async () => {
+  const fsm = await import("node:fs");
+  const pathm = await import("node:path");
+  const { listTraces, renderHtml, tracesDir } = await import("../src/trace.mjs");
+  const { loadConfig } = await import("../src/config.mjs");
+  await withHome("nostrings-trace-", async (home) => {
+    const off = await brokerHarness();
+    await off.finish();
+    assert.deepEqual(listTraces(), [], "no trace unless asked");
+    process.env.NOSTRINGS_TRACE = "1";
+    try {
+      assert.equal(loadConfig().trace.enabled, true);
+      fsm.mkdirSync(tracesDir(), { recursive: true });
+      for (const n of ["2020-01-01T00-00-00-000Z-p2147483000-1", "2020-01-02T00-00-00-000Z-p2147483000-1", "2020-01-00T00-00-00-000Z-p1-1", "not-a-trace"]) fsm.mkdirSync(pathm.join(tracesDir(), n));
+      fsm.writeFileSync(pathm.join(home, "config.json"), JSON.stringify({ trace: { keep: 2 } }));
+      const on = await brokerHarness();
+      await on.finish();
+      const names = fsm.readdirSync(tracesDir()).sort();
+      assert.equal(names.length, 4, names.join());
+      assert.ok(names.includes("2020-01-02T00-00-00-000Z-p2147483000-1") && names.includes("not-a-trace"), "keeps the newest old one and folders it did not make");
+      assert.ok(names.includes("2020-01-00T00-00-00-000Z-p1-1"), "keeps a trace whose process is still running");
+      process.env.NOSTRINGS_TRACE = "yes";
+      assert.throws(() => loadConfig(), /NOSTRINGS_TRACE must be 1, 0, true or false/);
+    } finally {
+      delete process.env.NOSTRINGS_TRACE;
+    }
+    fsm.writeFileSync(pathm.join(home, "config.json"), JSON.stringify({ trace: { enabled: "yes" } }));
+    assert.throws(() => loadConfig(), /trace.enabled must be a boolean/);
+  });
+  const html = renderHtml([{ type: "cell", cell: 1, code: "<script>alert(1)</script>" }, { type: "result", cell: 1, ok: false, text: "a & b" }]);
+  assert.equal(html.includes("<script>alert"), false);
+  assert.match(html, /&lt;script&gt;/);
+  assert.match(html, /a &amp; b/);
 });
 test("errors: every code has a retry value and a hint, and docs/api.md lists the same table", async () => {
   const fsm = await import("node:fs");

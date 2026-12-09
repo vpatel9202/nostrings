@@ -292,6 +292,10 @@ Computer use can click anything, so approval is part of the product:
   error code). The broker writes it from the requests it forwards, when each
   one ends, not the runner. Typed text (and `setValue` values) is logged as
   a length unless `log.text` is true.
+- Run traces (opt-in, `docs/cli.md#run-traces`) are written by the broker
+  too, per session: the cell's source, each request with timing and
+  outcome, and the final result and images. Every record passes through
+  the same secret scrubbing as replies before it is written.
 - The helper's socket is mode 0600 and checks the peer's uid.
 
 ## Signing and permissions

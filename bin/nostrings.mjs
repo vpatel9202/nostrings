@@ -40,6 +40,10 @@ Usage:
   nostrings approval <ask|allowlist|allow-all>
   nostrings config                   Print the effective configuration
   nostrings log [-n 20]              Show recent actions
+  nostrings trace [name|path] [--list]
+                                    Write index.html for a run trace (default: the newest)
+                                    and print its path; --list lists traces. Traces are
+                                    written when "trace": {"enabled": true} or NOSTRINGS_TRACE=1
 `;
 
 function die(message) {
@@ -340,6 +344,7 @@ async function main() {
       input: { type: "boolean" },
       "android-only": { type: "boolean" },
       n: { type: "string", short: "n" },
+      list: { type: "boolean" },
       help: { type: "boolean", short: "h" },
     },
   });
@@ -525,6 +530,16 @@ async function main() {
       const n = flags.n === undefined ? 20 : /^\d+$/.test(flags.n) ? Number(flags.n) : die("-n must be a whole number");
       const lines = n && fs.existsSync(paths.log) ? fs.readFileSync(paths.log, "utf8").trim().split("\n").slice(-n) : [];
       process.stdout.write(lines.length ? `${lines.join("\n")}\n` : "No actions logged yet.\n");
+      return;
+    }
+    case "trace": {
+      const { findTrace, listTraces, tracesDir, writeHtml } = await import("../src/trace.mjs");
+      if (flags.list) {
+        const all = listTraces();
+        process.stdout.write(all.length ? `${all.join("\n")}\n` : `No traces yet in ${tracesDir()}.\n`);
+        return;
+      }
+      process.stdout.write(`${writeHtml(findTrace(positionals[0]))}\n`);
       return;
     }
     default:

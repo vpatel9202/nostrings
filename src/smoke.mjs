@@ -10,9 +10,10 @@ import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 
 // A session's first result can start with a "nostrings warning:" line (an
-// unsandboxed runner on Linux, for one); checks compare what follows.
+// unsandboxed runner on Linux, for one) or a "nostrings note:" line (where
+// the run trace is); checks compare what follows.
 function withoutWarnings(text) {
-  return text.split("\n").filter((line) => !line.startsWith("nostrings warning:")).join("\n").trim();
+  return text.split("\n").filter((line) => !line.startsWith("nostrings warning:") && !line.startsWith("nostrings note:")).join("\n").trim();
 }
 
 const cli = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "bin", "nostrings.mjs");
