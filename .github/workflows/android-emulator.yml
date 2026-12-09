@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [34, 35, 36, 37]
+        api: [34, 35, 36, "37.0"]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     # Informational until the known emulator failures are fixed (web typing of
@@ -58,6 +58,23 @@ jobs:
             mkdir -p smoke-dump
             adb -s emulator-5554 shell input keyevent 82 || true
             node bin/nostrings.mjs smoke --android --serial emulator-5554; one=$?; node bin/nostrings.mjs smoke --android --sessions 2 --serial emulator-5554; two=$?; adb -s emulator-5554 logcat -d > smoke-dump/logcat.txt || true; exit $((one | two))
+      - name: Print what failing checks saw
+        if: always()
+        run: |
+          ls -la smoke-dump || true
+          for f in smoke-dump/*.txt; do [ "$(basename "$f")" = logcat.txt ] && continue; echo "== $f"; cat "$f"; done 2>/dev/null || true
+          grep -iE "nostrings|chromium|cr_|webview" smoke-dump/logcat.txt | grep -iE "error|exception|fail" | tail -40 || true
+          python3 - <<'PY' || true
+          import base64, glob, struct, zlib
+          for f in sorted(glob.glob("smoke-dump/*.raw")):
+              raw = open(f, "rb").read()
+              w, h = struct.unpack("<II", raw[:8])
+              px = raw[len(raw) - w * h * 4:]
+              rows = b"".join(b"\0" + bytes(px[(y * w + x) * 4 + c] for x in range(0, w, 2) for c in range(3)) for y in range(0, h, 2))
+              chunk = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
+              png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", (w + 1) // 2, (h + 1) // 2, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows, 9)) + chunk(b"IEND", b"")
+              print("PNG", f, w, h, base64.b64encode(png).decode())
+          PY
       - name: Keep what failing checks saw
         if: always()
         uses: actions/upload-artifact@v4
