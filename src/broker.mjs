@@ -13,7 +13,8 @@
 //     requests between cells, and after a stop (Escape, a timeout, the user
 //     switching away, a device server exiting) refuses every request until
 //     the next cell;
-//   - writes the action log from the requests it forwards;
+//   - writes the action log (and, when on, the run trace) from the requests
+//     it forwards, after taking secrets out;
 //   - writes files only for its own reasons (screenshots in file mode, saved
 //     scripts with validated names).
 import { execFile } from "node:child_process";
@@ -26,6 +27,7 @@ import { loadConfig, paths, SECRET_NAME, unknownConfigKeys } from "./config.mjs"
 import { listScripts, readScript, saveScript, scriptsDir, SCRIPT_NAME } from "./scripts.mjs";
 import { LOG_LIMIT, scriptLogData } from "./api.mjs";
 import { promptOpen } from "./approval.mjs";
+import { MAX_CODE, MAX_TEXT, resultSummary, Trace } from "./trace.mjs";
 
 const execFileAsync = promisify(execFile);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -197,6 +199,8 @@ export class Broker {
   #secrets = new Map(); // secret value -> name, for every secret this session has read
   #readKeychain;
   #onExit;
+  #trace = null; // this session's run trace, made at the first cell with trace.enabled
+  #traceNote; // a line about the trace the agent has not seen yet (false once a failure was shown)
 
   #openBundle;
 
@@ -253,13 +257,14 @@ export class Broker {
 
   // Runs one cell (already rewritten by transform.mjs) and returns
   // {ok, content}. Cells run one at a time.
-  eval(code, { title } = {}) {
-    const run = this.#chain.then(() => this.#eval(code, title));
+  // `source` is the cell as the agent wrote it, for the run trace.
+  eval(code, { title, source } = {}) {
+    const run = this.#chain.then(() => this.#eval(code, title, source ?? code));
     this.#chain = run.catch(() => {});
     return run;
   }
 
-  async #eval(code, title) {
+  async #eval(code, title, source) {
     if (this.#closed) return { ok: false, content: [{ type: "text", text: this.#exitText ?? "The session process exited; bindings were lost." }] };
     let config;
     try {
@@ -276,15 +281,31 @@ export class Broker {
     const id = this.#nextCell++;
     let resolveDone;
     const done = new Promise((resolve) => (resolveDone = resolve));
-    this.#cell = { id, title: title || null, config, stopped: null, images: new Map(), imageBytes: 0, dropped: 0, nextImage: 1, notes: [], queue: [], pumping: false, resolve: resolveDone };
+    const trace = this.#traceFor(config);
+    this.#cell = { id, title: title || null, config, trace, started: Date.now(), traceImages: [], stopped: null, images: new Map(), imageBytes: 0, dropped: 0, nextImage: 1, notes: [], queue: [], pumping: false, resolve: resolveDone };
+    trace?.write({ type: "cell", cell: id, ...(title ? { title: this.#scrub(String(title)) } : {}), code: this.#scrub(capText(source, MAX_CODE)) });
     // The runner gets the settings the script layer reads, not the approval
     // lists or mode.
-    const { approval, allow, deny, askFirst, daemon, secrets, ...forRunner } = config;
+    const { approval, allow, deny, askFirst, daemon, secrets, trace: _trace, ...forRunner } = config;
     this.#send({ op: "eval", id, code, config: forRunner, scripts: this.#scriptSnapshot() });
     const reply = await done;
     const cell = this.#cell;
     this.#cell = null;
-    if (reply.raw) return reply.raw;
+    const result = reply.raw ?? this.#result(reply, cell, warning, showWarning);
+    if (this.#traceNote) {
+      result.content.unshift({ type: "text", text: this.#traceNote });
+      this.#traceNote = false;
+    }
+    if (trace) {
+      const text = result.content.filter((c) => c.type === "text").map((c) => c.text).join("\n");
+      trace.write({ type: "result", cell: id, ok: result.ok, ms: Date.now() - cell.started, text: this.#scrub(capText(text, MAX_TEXT)), ...(cell.traceImages.length ? { images: cell.traceImages } : {}) });
+      const broken = trace.takeWarning();
+      if (broken) result.content.unshift({ type: "text", text: broken });
+    }
+    return result;
+  }
+
+  #result(reply, cell, warning, showWarning) {
     const content = this.#finish(reply.content, cell);
     this.#configWarning = warning;
     if (showWarning) content.unshift({ type: "text", text: showWarning });
@@ -298,6 +319,23 @@ export class Broker {
       return { ok: false, content };
     }
     return { ok: reply.ok && !cell.notes.length, content };
+  }
+
+  // The session's trace when this cell's config turns tracing on (one folder
+  // for the whole session); null for a cell with it off.
+  #traceFor(config) {
+    if (!config.trace?.enabled) return null;
+    if (!this.#trace) {
+      try {
+        this.#trace = new Trace({ client: this.#client, platform: this.#host.platform ?? null, keep: config.trace.keep });
+        this.#traceNote = `nostrings note: this session's run trace is in ${this.#trace.dir} (\`nostrings trace\` makes a page of it).`;
+      } catch (error) {
+        // Tell the agent once; try again at the next cell.
+        this.#traceNote ??= `nostrings warning: could not start the run trace (${error.message}).`;
+        return null;
+      }
+    }
+    return this.#trace;
   }
 
   #scriptSnapshot() {
@@ -324,6 +362,8 @@ export class Broker {
       else if (item.type === "image" && typeof item.ref === "string") {
         const image = cell.images.get(item.ref);
         if (!image) continue;
+        const traced = cell.trace?.saveImage(image, cell.id);
+        if (traced) cell.traceImages.push(traced);
         if (this.#imageMode === "file") pushText(this.#saveImage(image, String(item.label ?? "")));
         else out.push({ type: "image", mimeType: image.mimeType, data: image.data });
       }
@@ -360,6 +400,7 @@ export class Broker {
     const text = String(reason).slice(0, by === "runner" ? 300 : 500);
     cell.stopped = by === "runner" && !text.startsWith("Stopped") ? `Stopped: ${text}` : text;
     this.#log({ action: "stopped", by, reason: cell.stopped });
+    cell.trace?.write({ type: "stop", cell: cell.id, by, reason: this.#scrub(cell.stopped) });
     this.#send({ op: "abort", reason: cell.stopped });
     // Requests already queued here are refused as they come up; the helper
     // drops what it still has queued or running for this session.
@@ -514,12 +555,13 @@ export class Broker {
 
   async #runCall(cell, message) {
     const { rid, target, method } = message;
+    const started = Date.now();
+    let params;
     try {
       if (this.#cell !== cell) throw coded("Refused: that call has ended.", "stopped");
       if (cell.stopped) throw coded(cell.stopped, "stopped");
       if (typeof method !== "string") throw coded("Refused: the request names no method", "bad_request");
       const raw = isPlainObject(message.params) ? message.params : {};
-      let params;
       if (target === "device" && method === "_callAppFunction") {
         const { params: payload, timeout, ...controls } = raw;
         params = checkParams(controls);
@@ -544,9 +586,44 @@ export class Broker {
       else if (target === "nostrings") result = await this.#nostringsCall(cell, method, params);
       else throw coded(`Refused: unknown target ${JSON.stringify(String(target)).slice(0, 40)}`, "bad_request");
       const imageRef = this.#keepImage(cell, result);
+      this.#traceCall(cell, message, params, started, { result, imageRef });
       this.#reply(rid, { result: result ?? null, ...(meta ? { meta } : {}), ...(imageRef ? { imageRef } : {}) });
     } catch (error) {
+      this.#traceCall(cell, message, params, started, { error });
       this.#refuse(message, error);
+    }
+  }
+
+  // One trace line per request: what was asked (params as in the action log,
+  // with typed text, and a secret by name only), how long it took, and what
+  // came back (short results as is, long ones by size; the agent-facing text
+  // is in the cell's result line).
+  #traceCall(cell, message, params, started, { result, imageRef, error }) {
+    const trace = cell.trace;
+    if (!trace) return;
+    try {
+      const { target, method } = message;
+      const p = params ?? (isPlainObject(message.params) ? message.params : {});
+      const app = target === "host" ? this.#hostApp(String(method), p) : target === "device" ? (typeof p.pid === "string" ? p.pid : undefined) : undefined;
+      const record = {
+        type: "call",
+        cell: cell.id,
+        ms: Date.now() - started,
+        target: String(target).slice(0, 20),
+        method: String(method).slice(0, 60),
+        ...(app ? { app } : {}),
+        ...(target === "device" && typeof message.serial === "string" ? { serial: message.serial.slice(0, 64) } : {}),
+        params: summarize(method, p, true),
+      };
+      if (error) record.error = { code: typeof error?.code === "string" ? error.code : "failed", message: String(error?.message ?? error).slice(0, 1000) };
+      else {
+        Object.assign(record, routeOf(result));
+        record.result = resultSummary(result);
+        if (imageRef) record.imageRef = imageRef;
+      }
+      trace.write(this.#scrub(record));
+    } catch {
+      // Tracing must never break a call.
     }
   }
 
@@ -832,6 +909,11 @@ export class Broker {
     this.#closeBackends();
     this.#closed = true;
   }
+}
+
+function capText(text, max) {
+  const s = String(text ?? "");
+  return s.length > max ? `${s.slice(0, max)}\n… (${s.length - max} more characters not traced)` : s;
 }
 
 function safeConfig() {

@@ -30,8 +30,9 @@ A failing command exits with status 1.
 | `nostrings deny <app>...` | Adds apps to `deny`, and removes them from `allow`. |
 | `nostrings revoke <app>...` | Removes apps from both lists. |
 | `nostrings approval <ask\|allowlist\|allow-all>` | Sets `approval` in the config. |
-| `nostrings config` | Prints the effective configuration as JSON: defaults, then the config file, then `NOSTRINGS_APPROVAL`. Unknown keys in the file are listed on stderr; a bad value exits 1 (see "Config file"). |
+| `nostrings config` | Prints the effective configuration as JSON: defaults, then the config file, then `NOSTRINGS_APPROVAL` and `NOSTRINGS_TRACE`. Unknown keys in the file are listed on stderr; a bad value exits 1 (see "Config file"). |
 | `nostrings log [-n N]` | Prints the last N (default 20) lines of the action log. |
+| `nostrings trace [name\|path] [--list]` | Writes `index.html` into a run trace folder (default: the newest) and prints its path; open it in a browser. `--list` prints the trace folders, newest first. See "Run traces" below. |
 | `nostrings version` | Prints the version. Also `--version` and `-v`. |
 | `nostrings daemon` | Internal. Runs the CLI daemon; `run` starts it when needed. Do not call it directly. |
 
@@ -88,6 +89,7 @@ Notes:
 | `NOSTRINGS_APPROVAL` | Overrides `approval` (`ask`, `allowlist`, `allow-all`) without editing the file. nostrings passes it to the helper when it launches it; a helper that is already running keeps the value it started with. |
 | `NOSTRINGS_SOCKET` | Path of the helper's socket. Default `$NOSTRINGS_HOME/helper.sock`. Also passed to the helper at launch. It does not move the CLI daemon's socket. |
 | `NOSTRINGS_CLIENT` | Name of the agent, shown in the approval dialog and menu-bar item and written to the log as `client`. `nostrings run` sends it when it creates a session; the default is `nostrings CLI (<session>)`. Over MCP the name is the client's own `clientInfo.name`. |
+| `NOSTRINGS_TRACE` | `1` turns run traces on and `0` off, over `trace.enabled` in the config. Read before every call, like the config. |
 | `NOSTRINGS_DEBUG` | When set, the session process's stderr is copied to the host's stderr. Useful with `nostrings mcp`; the CLI daemon runs detached with no stderr. |
 
 nostrings also sets `NOSTRINGS_IMAGE_MODE` (`inline` over MCP, `file` over the
@@ -134,6 +136,8 @@ setting from another nostrings version does not stop every session.
 | `ax.outlineAbove` | `250` | A read of more elements than this prints an outline (containers folded to one line) instead of every element; `getAXState({full: true})` prints them all. Raise it for full reads of medium windows, lower it to save tokens. |
 | `log.enabled` | `true` | Write `actions.log`. |
 | `log.text` | `false` | Log typed text instead of only its length. |
+| `trace.enabled` | `false` | Write a run trace for each session. See "Run traces". |
+| `trace.keep` | `20` | Trace folders to keep; the oldest are deleted when a new one starts. `0` keeps all. |
 | `daemon.idleMinutes` | `60` | The CLI daemon exits after this long without requests. `0` never exits. |
 | `timeoutMs` | `120000` | Default script time limit for `js` and `run`. |
 | `isolation` | `"strict"` | `strict`: on macOS, scripts run only inside the Seatbelt sandbox; if it cannot apply (for example inside another sandbox), they do not run. `best-effort`: run with whatever isolation this host allows and warn. Linux is always best effort. See `SECURITY.md`. |
@@ -150,6 +154,38 @@ ask-first list (`SECURITY.md`), then `approval`.
 When changes apply: the session process reloads the config before every call,
 and the helper reads it on every approval check. The CLI daemon reads it once
 at startup, so `timeoutMs` and `daemon.idleMinutes` need `nostrings stop`.
+
+## Run traces
+
+With `"trace": {"enabled": true}` in the config (or `NOSTRINGS_TRACE=1`),
+each session (an MCP server's, or one CLI session) writes a folder under
+`~/.nostrings/traces/`, named by its start time:
+
+- `trace.jsonl`, one JSON object per line, each with `ts` and `type`:
+  - `session`: `version`, `client`, `platform`, `pid`.
+  - `cell`: `cell` (its number in the session), `title`, and `code` as the
+    agent sent it.
+  - `call`: one request the cell made, written when it ends: `target`
+    (`host`, `device` or `nostrings`), `method`, `app`, `params` (as in the
+    action log, but with typed text; a secret by name only), `ms`, and
+    either `route` and `result` (short results as they are, long ones as
+    `{bytes}` or `{items, bytes}`, images as `{image, width, height}`) or
+    `error` (`code`, `message`).
+  - `stop`: Escape, a time limit, or a device server ending the cell (`by`,
+    `reason`).
+  - `result`: `ok`, `ms`, the `text` the agent got, and `images`, the files
+    of the images it got.
+- `images/`, those images (PNG or JPEG).
+
+The first traced result says where the folder is. `nostrings trace` turns
+the newest folder (or one you name) into a static `index.html`: one section
+per call with its code, its requests in a table, its result and its images.
+The page has no scripts and loads nothing from outside the folder. Files are
+mode 0600 in a 0700 folder. Code is kept up to 100,000 characters and result
+text up to 200,000 per call. A trace holds what the agent saw, including
+screen text and typed text, so read it before you share it;
+`app.typeSecret` values are replaced by `[secret <name>]` as in replies
+(see `SECURITY.md`).
 
 ## MCP tools
 

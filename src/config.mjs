@@ -60,6 +60,9 @@ export const DEFAULTS = {
   // A read of more elements than outlineAbove prints an outline instead.
   ax: { maxNodes: 800, searchMaxNodes: 10_000, maxDepth: 40, maxTextLength: 160, outlineAbove: 250 },
   log: { enabled: true, text: false },
+  // A run trace per session under ~/.nostrings/traces (see trace.mjs);
+  // keep: how many trace folders to keep (0: all).
+  trace: { enabled: false, keep: 20 },
   daemon: { idleMinutes: 60 },
   timeoutMs: 120_000,
   // strict: on macOS, scripts run only inside the Seatbelt sandbox.
@@ -111,7 +114,7 @@ const CHOICES = {
 };
 
 // Numbers with a tighter range than "0 or more".
-const RANGES = { timeoutMs: [1, MAX_TIMEOUT_MS], "screenshot.quality": [0, 100] };
+const RANGES = { timeoutMs: [1, MAX_TIMEOUT_MS], "screenshot.quality": [0, 100], "trace.keep": [0, 100_000] };
 
 const kind = (v) => (v === null ? "null" : Array.isArray(v) ? "array" : typeof v);
 
@@ -214,8 +217,11 @@ export function loadConfig() {
   if (kind(user) !== "object") throw new Error(`${paths.config} must hold a JSON object (got ${kind(user)})`);
   const env = process.env.NOSTRINGS_APPROVAL;
   if (env && !CHOICES.approval.includes(env)) throw new Error(`NOSTRINGS_APPROVAL must be ask, allowlist, or allow-all (got ${JSON.stringify(env)})`);
+  const traceEnv = process.env.NOSTRINGS_TRACE;
+  if (traceEnv && !["0", "1", "true", "false"].includes(traceEnv)) throw new Error(`NOSTRINGS_TRACE must be 1 or 0 (got ${JSON.stringify(traceEnv)})`);
   const config = merge(DEFAULTS, user);
   if (env) config.approval = env;
+  if (traceEnv && kind(config.trace) === "object") config.trace = { ...config.trace, enabled: traceEnv === "1" || traceEnv === "true" };
   const errors = configErrors(config);
   if (errors.length === 1) throw new Error(`${paths.config}: ${errors[0]}`);
   if (errors.length) throw new Error(`${paths.config}:\n- ${errors.join("\n- ")}`);

@@ -263,7 +263,11 @@ an app forward stops if you switch away. Scripts running in the background keep
 going while you use other apps, and Escape stops any script if you grant Input
 Monitoring. On Android, apps and screens that can move money, read messages
 or codes, or change settings ask first in the same way, and so does reading
-notifications. Every action is logged to `~/.nostrings/actions.log`.
+notifications. Every action is logged to `~/.nostrings/actions.log`. Turn on
+run traces (`"trace": {"enabled": true}` or `NOSTRINGS_TRACE=1`) and each
+session also records every call's code, requests, timing, result and images;
+`nostrings trace` makes a page of it to debug or share a run
+([cli.md](docs/cli.md#run-traces)).
 
 Passwords and tokens never have to pass through the model: name them once
 in the config (from an environment variable or the macOS Keychain, with the

@@ -75,6 +75,14 @@ computer. Treat it with the same care as giving someone remote control.
   host process writes it, not the script's process, and request parameters
   cannot overwrite the other fields. Typed text is recorded as a length
   only, unless you set `"log": {"text": true}`.
+- **Run traces (off by default).** With `trace.enabled` (or
+  `NOSTRINGS_TRACE=1`), the host process also writes
+  `~/.nostrings/traces/<start time>/`: each call's code, every request with
+  its parameters (typed text included), timing and outcome, the text the
+  agent got, and the images it got, mode 0600. A trace holds what was on
+  screen, so treat it like a screenshot folder before sharing it.
+  `typeSecret` values never appear (see Secrets). `trace.keep` (default 20)
+  bounds how many are kept. See "Run traces" in `docs/cli.md`.
 - **Local only.** Nothing is sent over the network. The helper listens on a
   Unix socket that only your user can open.
 
@@ -169,6 +177,10 @@ value entering the agent's context. You name each secret in
 - **Tested so far:** unit tests of the host side on Linux; the Swift and
   Java checks compile in CI. The `smoke --macos` checks for this and an
   Android run have not been done yet.
+- **Run traces.** A run trace (off unless you turn it on) gets the same
+  scrubbing: it is written from what the host already redacted, and a
+  `typeSecret` request is traced as `{"secret": "<name>"}`. As with
+  replies, a value is replaced only after the session has read that secret.
 
 ## What does not
 

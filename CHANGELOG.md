@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Run traces: with `"trace": {"enabled": true}` in the config or
+  `NOSTRINGS_TRACE=1`, each session writes `~/.nostrings/traces/<start>/`
+  with `trace.jsonl` (each call's code; every request with params, timing,
+  route, a short result or its size, or the error; stops; and the text the
+  agent got) and the images it got. `nostrings trace` writes a static
+  `index.html` for the newest trace (or a named one); `--list` lists them.
+  `trace.keep` (default 20) deletes the oldest folders. `typeSecret` values
+  are scrubbed as in replies. Off by default. Unit-tested on Linux with fake
+  backends and an end-to-end run through the real runner; not yet run with
+  `smoke --macos` on a Mac.
 - No-effect notice: after a `click`, `rightClick`, `typeText` or `setValue`,
   nostrings reads the window again without printing it and compares it with
   the last read. If nothing changed (checked twice, 300 ms apart), one line
