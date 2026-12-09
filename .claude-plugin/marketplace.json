@@ -1,0 +1,16 @@
+{
+  "name": "nostrings",
+  "description": "nostrings: computer use for coding agents on your Mac and Android phone.",
+  "owner": {
+    "name": "Vash Patel",
+    "url": "https://github.com/vpatel9202"
+  },
+  "plugins": [
+    {
+      "name": "nostrings",
+      "source": "./",
+      "description": "Computer use on your Mac and Android phone: one JavaScript call per step, accessibility diffs instead of screenshots, input in the background.",
+      "category": "automation"
+    }
+  ]
+}

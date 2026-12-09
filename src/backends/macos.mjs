@@ -2,6 +2,7 @@
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import net from "node:net";
+import { VERSION } from "../config.mjs";
 import * as helper from "../macos-helper.mjs";
 
 function connectOnce(path) {
@@ -36,7 +37,8 @@ export class MacBackend extends EventEmitter {
     if (!fs.existsSync(helper.appPath()) || !helper.isBuilt()) {
       throw new Error(
         "Nostrings Helper is missing, or was built from different source than this nostrings. " +
-          "Run: nostrings setup. That rebuilds the helper; unless you ran `nostrings signing --create`, " +
+          `Run: nostrings setup (or \`npx -y nostrings@${VERSION} setup\` if nostrings came as an agent plugin). ` +
+          "That rebuilds the helper; unless you ran `nostrings signing --create`, " +
           "macOS will ask for its permissions again. If you have more than one install, check which `nostrings` this client runs.",
       );
     }

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- nostrings installs as a plugin in Claude Code, Codex and Antigravity: one
+  command brings the MCP server (`npx -y nostrings@X.Y.Z mcp`, pinned to the
+  release) and the skill. The repository root is the plugin and its own
+  marketplace; see docs/agents.md#plugins. On a Mac, `npx -y nostrings setup`
+  still has to run once for the permissions, and the missing-helper error now
+  names that command. `npm run version:bump` also updates the plugin
+  manifests. Installed and listed from a local checkout with Claude Code
+  2.1.340 and Codex CLI 0.174.0 on Linux; Antigravity and a GitHub install are
+  untested.
+
 - Tables, outlines and lists show their size in reads, for example
   `12 table "Files" (200 rows, 3 columns)`, and `nodes()`/`find()` records
   carry `rowCount` and `columnCount`. The count includes rows scrolled out

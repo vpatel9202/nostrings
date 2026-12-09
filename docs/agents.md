@@ -27,6 +27,45 @@ If `nostrings` is not on your PATH (for example, under a version manager), use
 the absolute path from `which nostrings`, or run it as
 `node /path/to/nostrings/bin/nostrings.mjs mcp`.
 
+## Plugins
+
+Claude Code, Codex and Antigravity can install nostrings as a plugin: the MCP
+server (`npx -y nostrings@<version> mcp`, pinned to the release the plugin
+came from) and the skill, in one step. Updating the plugin updates both.
+
+```bash
+# Claude Code (2.1.275+; older: /plugin marketplace add vpatel9202/nostrings, then /plugin install nostrings@nostrings)
+claude plugin install nostrings --marketplace vpatel9202/nostrings
+
+# Codex CLI (or /plugins in a session once the marketplace is added)
+codex plugin marketplace add vpatel9202/nostrings
+codex plugin add nostrings@nostrings
+
+# Antigravity
+agy plugin install https://github.com/vpatel9202/nostrings
+```
+
+On a Mac, run `npx -y nostrings setup` once afterwards. It builds the helper
+and asks for Accessibility and Screen Recording; until then the `js` tool
+answers with that command. Android needs no setup.
+
+The repository root is the plugin: `.claude-plugin/` (Claude Code plugin and
+marketplace), `.codex-plugin/` with `.agents/plugins/marketplace.json`
+(Codex), and `.antigravity-plugin/` with `mcp_config.json` (Antigravity), all
+sharing `skills/nostrings`. `npm run version:bump` keeps their versions and
+the pinned `nostrings@X.Y.Z` in step with `package.json`.
+
+Tested 2026-12-09 on Linux, from a local checkout: Claude Code 2.1.340
+(`claude plugin validate` passes; `claude plugin install nostrings
+--marketplace <path>` installs and enables it, `claude mcp list` shows
+`plugin:nostrings:nostrings`, and `npx -y nostrings@0.7.0 mcp` answers
+`tools/list` with `js`) and Codex CLI 0.174.0 (`codex plugin marketplace add <path>`,
+`codex plugin add nostrings@nostrings`; `codex mcp list` shows the server).
+Not yet tested: installing from GitHub, Antigravity at all, and a GUI run
+through a plugin-installed server on a Mac.
+
+## The MCP server
+
 The MCP server exposes two tools: `js` (run a script) and `js_reset` (drop the
 session). Most agents name them `<server>__js` or `mcp__<server>__js`.
 
