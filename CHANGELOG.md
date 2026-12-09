@@ -8,7 +8,17 @@
   off and `find()` returned `null` for a control on screen. A lookup now reads
   again up to 10000 elements (`ax.searchMaxNodes`) when the first read was cut
   and has no match; printed reads keep the 800 cap and their note now says
-  that `find()` reads further.
+  that `find()` reads further (#71).
+- The `js` MCP tool text names `app.select()`, `app.contextMenu()` and
+  `app.menu()`, so agents pick pop-up items in one step instead of a click,
+  a read and a second click (#68).
+- Android AppFunctions accept large finite numbers in their `params`, such
+  as epoch-millisecond timestamps and ids. GUI control number limits and
+  payload nesting/array-length limits still apply (#63).
+- `phone.callAppFunction()` timeouts over 60000 ms are honored up to the
+  documented 300000; the broker used to cut them to 60000 without saying so.
+- The broker refuses a request param named `__proto__`, which could set the
+  checked object's prototype and slip a value past the clamps.
 - Breaking: `phone.callAppFunction()` `timeout` is now in milliseconds like every
   other timeout (default 30000, at most 300000; it was seconds). A value that
   is not a positive number or is over the cap is refused with `bad_request`
