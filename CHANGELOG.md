@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `app.choosePath()` no longer types into the app when no open or save panel
+  is showing: it throws `no_file_panel` before sending any key. It waits up to
+  3 s for the Go to Folder field instead of a fixed 900 ms, so a slow sheet no
+  longer gets the path in the panel's name field, and it throws when the field
+  stays open (`go_to_folder_failed`) or the panel is still up after
+  confirming (`file_panel_open`) instead of reporting success.
 - `find`, `expect`, `scrollTo` and `menuExtra` throw on a query key they do
   not know, with a did-you-mean hint, instead of ignoring it: `{lable: "Save"}`
   used to match every element, so `expect` passed on the wrong one. A script

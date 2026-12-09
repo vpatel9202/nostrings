@@ -157,6 +157,34 @@ export function findWindow(windows, window) {
   throw new TypeError("window must be an index, a title, a RegExp, or {id}");
 }
 
+// choosePath waits, in ms. Exported so unit tests can shorten them.
+export const choosePathTiming = { settle: 300, poll: 150, goToOpen: 3000, suggestions: 1300, goToClose: 3000, panelClose: 3000 };
+
+// Roles that list files: a file panel has one (list, columns, icons, the
+// sidebar). Alerts and custom sheets have none.
+const FILE_LIST_ROLES = new Set(["outline", "browser", "table", "list", "collection"]);
+const isNameField = (n) => n.role === "text field" && /save as|name/i.test(`${n.label ?? ""} ${n.desc ?? ""}`);
+
+// The open or save panel showing in a read (`nodes()` records), as
+// {panel, inside}, or null. A panel is a sheet, or a dialog window read as
+// the whole tree, that holds a file list or a Save As field.
+export function filePanel(nodes) {
+  for (let i = 0; i < nodes.length; i++) {
+    const n = nodes[i];
+    if (n.role !== "sheet" && !(n.depth === 0 && n.role === "dialog")) continue;
+    const inside = [n];
+    for (let j = i + 1; j < nodes.length && nodes[j].depth > n.depth; j++) inside.push(nodes[j]);
+    if (inside.some((m) => FILE_LIST_ROLES.has(m.role) || isNameField(m))) return { panel: n, inside };
+  }
+  return null;
+}
+
+// Sheets and editable fields in a read: Cmd+Shift+G in a file panel adds
+// one (the Go to Folder sheet and its path field) and Return takes it away.
+export function goToCount(nodes) {
+  return nodes.filter((n) => n.role === "sheet" || n.role === "text field" || n.role === "combo box").length;
+}
+
 export class App {
   #ctx;
   #backend;
@@ -1231,14 +1259,21 @@ export class App {
   // (Open or Save) unless {confirm: false}. In a save panel the last part of
   // the path is the file name. Panels run in a separate macOS process that
   // takes no background keys, so this brings the app forward.
+  // Every key here is foreground, so each step checks the tree before it
+  // types: no panel, no Go to Folder field, or a panel that stays open after
+  // confirming throws instead of typing into the app or reporting success.
   async choosePath(path, options = {}) {
     this.#requireMac("choosePath");
     const target = String(path);
     return this.#act("choosePath", { path: target }, async () => {
-      const nodes = await this.nodes();
-      const sheet = nodes.find((n) => n.role === "sheet") ?? nodes.find((n) => n.depth === 0);
-      const inSheet = nodes.filter((n) => n.index === sheet.index || (n.depth > sheet.depth && nodes.indexOf(n) > nodes.indexOf(sheet)));
-      const nameField = inSheet.find((n) => n.role === "text field" && /save as|name/i.test(`${n.label ?? ""} ${n.desc ?? ""}`));
+      const t = choosePathTiming;
+      const found = filePanel(await this.nodes());
+      if (!found) {
+        const error = new Error(`app.choosePath(): no open or save panel is showing in ${this.name}. Open one first (for example app.menu("File > Open…") or "File > Save…"), then wait for it: await app.expect({role: "sheet"}). Nothing was typed.`);
+        error.code = "no_file_panel";
+        throw error;
+      }
+      const nameField = found.inside.find(isNameField);
       let go = target;
       if (nameField) {
         const slash = target.lastIndexOf("/");
@@ -1247,18 +1282,46 @@ export class App {
       }
       const fg = { ...options, foreground: true };
       const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const poll = async (done, ms) => {
+        const end = Date.now() + ms;
+        for (;;) {
+          this.#ctx.checkAbort?.();
+          let nodes = null;
+          try { nodes = await this.nodes(); } catch { /* a window closing mid-read */ }
+          if (done(nodes)) return true;
+          if (Date.now() >= end) return false;
+          await wait(t.poll);
+        }
+      };
       await this.#activate();
-      await wait(300);
+      await wait(t.settle);
+      const before = goToCount(await this.nodes());
       await this.#deliver("keys", { chords: parseKeys("super+shift+g") }, fg);
-      await wait(900);
+      // The Go to Folder field can take a few seconds to show; keys sent
+      // before it is up land in the panel's name field instead.
+      if (!(await poll((n) => n && goToCount(n) > before, t.goToOpen))) {
+        const error = new Error(`app.choosePath(): the Go to Folder field did not open within ${t.goToOpen / 1000} s of Cmd+Shift+G in ${this.name}'s panel, so no path was typed. Read the tree to see what the panel shows.`);
+        error.code = "go_to_folder_missing";
+        throw error;
+      }
       // The Go To field keeps the last path, selected; replace it.
       await this.#deliver("keys", { chords: parseKeys("super+a BackSpace") }, fg);
       await this.#deliver("type", { text: go }, fg);
       // Return picks the highlighted suggestion; let the list catch up.
-      await wait(1300);
+      await wait(t.suggestions);
       await this.#deliver("keys", { chords: parseKeys("Return") }, fg);
-      await wait(1000);
-      if (options.confirm !== false) await this.#deliver("keys", { chords: parseKeys("Return") }, fg);
+      if (!(await poll((n) => n && goToCount(n) <= before, t.goToClose))) {
+        const error = new Error(`app.choosePath(): the Go to Folder field is still open after Return, so the panel did not go to ${JSON.stringify(go)}. The folder may not exist. Press Escape to close the field.`);
+        error.code = "go_to_folder_failed";
+        throw error;
+      }
+      if (options.confirm === false) return;
+      await this.#deliver("keys", { chords: parseKeys("Return") }, fg);
+      if (!(await poll((n) => !n || !filePanel(n), t.panelClose))) {
+        const error = new Error(`app.choosePath(): the panel is still open ${t.panelClose / 1000} s after confirming ${JSON.stringify(target)}. A replace prompt, an error, or a disabled Open or Save button may be showing: read the tree.`);
+        error.code = "file_panel_open";
+        throw error;
+      }
     });
   }
 

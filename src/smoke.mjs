@@ -879,6 +879,14 @@ export async function runMacSmoke({ keep = false, foreground = true } = {}) {
     fs.writeFileSync(file, "nostrings smoke\n");
     await check("drop a file on the app (foreground)", `await fx.dropFiles((await fx.find({id: "dropTarget"})).index, ${JSON.stringify([file])})`, "drop", (e) => e.files === "pick-me.txt");
     await check("hover (foreground)", `await fx.hover([20, 20]); await fx.hover(${canvas})`, "canvas.enter");
+    {
+      // With no panel up, choosePath must refuse before any key: these are
+      // foreground keys that would land in the Fixture (or the user's app).
+      const from = since();
+      const r = await run(`let code = "no error"; try { await fx.choosePath("/tmp/x.txt"); } catch (e) { code = e.code; } code`);
+      const typed = fixture.readFixtureLog().slice(from).filter((e) => /^(text|notes|canvas\.key|web|menu)$/.test(e.event));
+      step("choosePath with no panel throws and types nothing", /no_file_panel/.test(r.text) && typed.length === 0, `${r.text.slice(0, 200)} ${JSON.stringify(typed.slice(0, 3))}`);
+    }
     await check("open panel: choose a file (foreground)", `await fx.menu("File > Open…"); await sleep(1200); await fx.choosePath(${JSON.stringify(file)})`, "open", (e) => e.ok && e.path.endsWith("pick-me.txt"));
     await check("save panel: name and folder (foreground)", `await fx.menu("File > Save…"); await sleep(1200); await fx.choosePath(${JSON.stringify(path.join(dir, "named.txt"))})`, "save", (e) => e.ok && e.path.endsWith("named.txt"));
     await check("full screen", `await fx.window().fullScreen(true); await sleep(2500)`, "window.fullscreen", (e) => e.on === true);
