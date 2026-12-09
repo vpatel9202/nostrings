@@ -1274,12 +1274,12 @@ export class App {
       // own window, read as the whole tree; a sheet sits in the document's.
       const readPanel = async () => {
         const nodes = await this.nodes();
-        const win = (await this.#call("windows")).find((w) => w.windowId === this.#view?.windowId);
+        const win = this.#view && (await this.#call("windows")).find((w) => w.index === this.#view.window);
         return filePanel(nodes, { rootIsPanel: Boolean(win?.subrole) && win.subrole !== "AXStandardWindow" });
       };
       const found = await readPanel();
       if (!found) {
-        const error = new Error(`app.choosePath(): no open or save panel is showing in ${this.name}. Open one first (for example app.menu("File > Open…") or "File > Save…"), then wait for it: await app.expect({role: "sheet"}). Nothing was typed.`);
+        const error = new Error(`app.choosePath(): no open or save panel is showing in ${this.name}. Open one first (for example app.menu("File > Open…") or "File > Save…"), then wait for it (await app.expect({role: "sheet"}) for a sheet; an app-modal panel is its own window: app.windows()). Nothing was typed.`);
         error.code = "no_file_panel";
         throw error;
       }
