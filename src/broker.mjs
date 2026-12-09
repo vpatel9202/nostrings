@@ -98,20 +98,22 @@ const PID_GATED = new Set([
 const MAX_NUMBER = 1e7;
 const CLAMPS = { count: 3, clickCount: 3, holdMs: 10_000, ms: 10_000, duration: 10_000, durationMs: 10_000, timeout: 60_000, steps: 200, quiet: 10_000, max: 60_000 };
 
-export function checkParams(params, depth = 0) {
+export function checkParams(params, depth = 0, maxNumber = MAX_NUMBER) {
   if (depth > 8) throw coded("Refused: params nest too deep", "bad_request");
   if (Array.isArray(params)) {
     if (params.length > 10_000) throw coded("Refused: too many items in a param", "bad_request");
-    return params.map((v) => checkParams(v, depth + 1));
+    return params.map((v) => checkParams(v, depth + 1, maxNumber));
   }
   if (typeof params === "number") {
-    if (!Number.isFinite(params) || Math.abs(params) > MAX_NUMBER) throw coded("Refused: a number in the request is out of range", "bad_request");
+    if (!Number.isFinite(params) || Math.abs(params) > maxNumber) throw coded("Refused: a number in the request is out of range", "bad_request");
     return params;
   }
   if (!isPlainObject(params)) return params;
   const out = {};
   for (const [key, value] of Object.entries(params)) {
-    let v = checkParams(value, depth + 1);
+    // JSON.parse makes `__proto__` an own key; assigning it would set out's prototype.
+    if (key === "__proto__") throw coded("Refused: a param is named __proto__", "bad_request");
+    let v = checkParams(value, depth + 1, maxNumber);
     if (depth === 0 && typeof v === "number" && Object.hasOwn(CLAMPS, key)) {
       if (v < 0) throw coded(`Refused: ${key} cannot be negative`, "bad_request");
       v = Math.min(v, CLAMPS[key]);
@@ -415,7 +417,16 @@ export class Broker {
       if (this.#cell !== cell) throw coded("Refused: that call has ended.", "stopped");
       if (cell.stopped) throw coded(cell.stopped, "stopped");
       if (typeof method !== "string") throw coded("Refused: the request names no method", "bad_request");
-      const params = checkParams(isPlainObject(message.params) ? message.params : {});
+      const raw = isPlainObject(message.params) ? message.params : {};
+      let params;
+      if (target === "device" && method === "_callAppFunction") {
+        const { params: payload, timeout, ...controls } = raw;
+        params = checkParams(controls);
+        // The app's schema owns payload numbers, not the GUI coordinate cap.
+        if (payload !== undefined) params.params = checkParams(payload, 1, Infinity);
+        // The backend allows up to 300000 ms; the 60 s action clamp would cut it silently.
+        if (timeout !== undefined) params.timeout = checkParams(timeout, 1);
+      } else params = checkParams(raw);
       if ((target === "host" || target === "device") && !isRead(method) && promptOpen()) {
         throw coded("Refused: an approval dialog is open; nothing acts until the user answers it.", "busy");
       }
