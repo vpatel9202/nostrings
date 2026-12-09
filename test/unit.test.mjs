@@ -2419,12 +2419,13 @@ test("trace: one folder per session with cells, requests, results and images; se
       });
       assert.equal((await h.call("host", "type", { pid: 4242, secret: "gh" })).error, undefined);
       await h.call("host", "axTree", { pid: 4242 });
+      await h.call("host", "type", { pid: 4242, text: "x".repeat(5000) });
       const shot = await h.call("host", "screenshot", { pid: 4242 });
       await h.call("host", "click", { pid: 4242, x: 1, y: 1 });
       h.lines.emit("message", { op: "show", ref: shot.imageRef });
       const evalMsg = h.sent.find((m) => m.op === "eval");
       assert.equal("trace" in evalMsg.config, false, "the runner does not get the trace setting");
-      h.lines.emit("message", { op: "done", id: evalMsg.id, ok: true, content: [{ type: "text", text: `typed; field reads ${value}` }, { type: "image", ref: shot.imageRef }] });
+      h.lines.emit("message", { op: "done", id: evalMsg.id, ok: true, content: [{ type: "text", text: `typed; field reads ${value}` }, { type: "image", ref: shot.imageRef }, { type: "image", ref: shot.imageRef }] });
       const result = await h.done;
       assert.equal(result.ok, true);
       assert.match(result.content[0].text, /^nostrings note: this session's run trace is in .*traces/, "the first traced call says where the trace is");
@@ -2435,19 +2436,20 @@ test("trace: one folder per session with cells, requests, results and images; se
       const raw = fsm.readFileSync(pathm.join(dir, "trace.jsonl"), "utf8");
       assert.equal(raw.includes(value), false, "no secret value in the trace");
       const records = readTrace(dir);
-      assert.deepEqual(records.map((r) => r.type), ["session", "cell", "call", "call", "call", "call", "result"]);
+      assert.deepEqual(records.map((r) => r.type), ["session", "cell", "call", "call", "call", "call", "call", "result"]);
       const calls = records.filter((r) => r.type === "call");
       assert.deepEqual(calls[0].params, { secret: "gh" });
       assert.equal(calls[0].app, "dev.nostrings.fake");
       assert.equal(calls[0].route, "background");
       assert.ok(Number.isInteger(calls[0].ms));
       assert.equal(calls[1].result.nodes[0].value, "has [secret gh]");
-      assert.deepEqual(calls[2].result, { image: "image/png", width: 1, height: 1 });
-      assert.equal(calls[3].error.code, "not_found");
-      assert.equal(calls[3].error.message, "no button near [secret gh]");
+      assert.match(calls[2].params.text, /^x{2000}\n… \(3000 more characters not traced\)$/, "typed text is capped");
+      assert.deepEqual(calls[3].result, { image: "image/png", width: 1, height: 1 });
+      assert.equal(calls[4].error.code, "not_found");
+      assert.equal(calls[4].error.message, "no button near [secret gh]");
       const end = records.at(-1);
       assert.match(end.text, /field reads \[secret gh\]/);
-      assert.deepEqual(end.images, ["images/cell1-1.png"]);
+      assert.deepEqual(end.images, ["images/cell1-1.png"], "an image named twice is saved once");
       assert.ok(fsm.existsSync(pathm.join(dir, "images", "cell1-1.png")));
       if (process.platform !== "win32") assert.equal(fsm.statSync(pathm.join(dir, "trace.jsonl")).mode & 0o777, 0o600);
       const html = fsm.readFileSync(writeHtml(dir), "utf8");
@@ -2474,13 +2476,14 @@ test("trace: off by default; NOSTRINGS_TRACE turns it on; keep prunes old folder
     try {
       assert.equal(loadConfig().trace.enabled, true);
       fsm.mkdirSync(tracesDir(), { recursive: true });
-      for (const n of ["2020-01-01T00-00-00-000Z-p1-1", "2020-01-02T00-00-00-000Z-p1-1", "not-a-trace"]) fsm.mkdirSync(pathm.join(tracesDir(), n));
+      for (const n of ["2020-01-01T00-00-00-000Z-p2147483000-1", "2020-01-02T00-00-00-000Z-p2147483000-1", "2020-01-00T00-00-00-000Z-p1-1", "not-a-trace"]) fsm.mkdirSync(pathm.join(tracesDir(), n));
       fsm.writeFileSync(pathm.join(home, "config.json"), JSON.stringify({ trace: { keep: 2 } }));
       const on = await brokerHarness();
       await on.finish();
       const names = fsm.readdirSync(tracesDir()).sort();
-      assert.equal(names.length, 3, names.join());
-      assert.ok(names.includes("2020-01-02T00-00-00-000Z-p1-1") && names.includes("not-a-trace"), "keeps the newest old one and folders it did not make");
+      assert.equal(names.length, 4, names.join());
+      assert.ok(names.includes("2020-01-02T00-00-00-000Z-p2147483000-1") && names.includes("not-a-trace"), "keeps the newest old one and folders it did not make");
+      assert.ok(names.includes("2020-01-00T00-00-00-000Z-p1-1"), "keeps a trace whose process is still running");
       process.env.NOSTRINGS_TRACE = "yes";
       assert.throws(() => loadConfig(), /NOSTRINGS_TRACE must be 1 or 0/);
     } finally {

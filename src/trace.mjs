@@ -10,10 +10,16 @@ import { homeDir, VERSION } from "./config.mjs";
 
 export const MAX_CODE = 100_000;
 export const MAX_TEXT = 200_000;
+export const MAX_PARAM_TEXT = 2_000;
+// A record longer than this is replaced by its size; a trace past
+// MAX_TRACE_BYTES (lines and images) stops, with a warning.
+const MAX_LINE = 1_000_000;
+const MAX_TRACE_BYTES = 256 * 1024 * 1024;
 const MAX_INLINE_RESULT = 400;
 const NAME = /^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z-p\d+-\d+$/;
 
 let nextTrace = 1;
+const openHere = new Set(); // trace folders this process is writing
 
 export function tracesDir() {
   return path.join(homeDir(), "traces");
@@ -47,6 +53,7 @@ export class Trace {
   #images;
   #nextImage = 1;
   #broken = false;
+  #bytes = 0;
 
   // keep: how many trace folders to keep; older ones are deleted when a new
   // one starts. 0 keeps all.
@@ -58,6 +65,7 @@ export class Trace {
     this.#images = path.join(this.dir, "images");
     fs.mkdirSync(this.#images, { recursive: true, mode: 0o700 });
     fs.chmodSync(tracesDir(), 0o700);
+    openHere.add(this.name);
     prune(keep, this.name);
     this.write({ type: "session", version: VERSION, client, platform: platform ?? null, pid: process.pid });
   }
@@ -67,10 +75,25 @@ export class Trace {
   write(record) {
     if (this.#broken) return;
     try {
-      fs.appendFileSync(this.#file, `${JSON.stringify({ ts: new Date().toISOString(), ...record })}\n`, { mode: 0o600 });
+      let line = JSON.stringify({ ts: new Date().toISOString(), ...record });
+      if (line.length > MAX_LINE) line = JSON.stringify({ ts: new Date().toISOString(), type: record.type, cell: record.cell, omitted: true, bytes: line.length });
+      if (!this.#budget(line.length + 1)) return;
+      fs.appendFileSync(this.#file, `${line}\n`, { mode: 0o600 });
     } catch (error) {
       this.#broken = `nostrings warning: the run trace stopped (${error.message}).`;
     }
+  }
+
+  #budget(bytes) {
+    this.#bytes += bytes;
+    if (this.#bytes <= MAX_TRACE_BYTES) return true;
+    this.#broken = `nostrings warning: the run trace stopped at its ${MAX_TRACE_BYTES / 1024 / 1024} MB limit.`;
+    return false;
+  }
+
+  // The session ended: the folder may be pruned from now on.
+  close() {
+    openHere.delete(this.name);
   }
 
   // Takes the "stopped" warning once.
@@ -85,7 +108,9 @@ export class Trace {
     try {
       const ext = image.mimeType === "image/jpeg" ? "jpg" : "png";
       const name = `cell${cell}-${this.#nextImage++}.${ext}`;
-      fs.writeFileSync(path.join(this.#images, name), Buffer.from(image.data, "base64"), { mode: 0o600 });
+      const bytes = Buffer.from(image.data, "base64");
+      if (!this.#budget(bytes.length)) return null;
+      fs.writeFileSync(path.join(this.#images, name), bytes, { mode: 0o600 });
       return `images/${name}`;
     } catch {
       return null;
@@ -93,10 +118,23 @@ export class Trace {
   }
 }
 
+// A trace whose session process is still running (a long-lived MCP server
+// is often the oldest) is left alone.
+function live(name) {
+  const pid = Number(/-p(\d+)-\d+$/.exec(name)?.[1]);
+  if (pid === process.pid) return openHere.has(name);
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error.code === "EPERM";
+  }
+}
+
 function prune(keep, current) {
   if (!(keep > 0)) return;
   try {
-    const dirs = fs.readdirSync(tracesDir()).filter((n) => NAME.test(n) && n !== current).sort();
+    const dirs = fs.readdirSync(tracesDir()).filter((n) => NAME.test(n) && n !== current && !live(n)).sort();
     for (const old of dirs.slice(0, Math.max(0, dirs.length - (keep - 1)))) {
       fs.rmSync(path.join(tracesDir(), old), { recursive: true, force: true });
     }

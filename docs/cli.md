@@ -89,7 +89,7 @@ Notes:
 | `NOSTRINGS_APPROVAL` | Overrides `approval` (`ask`, `allowlist`, `allow-all`) without editing the file. nostrings passes it to the helper when it launches it; a helper that is already running keeps the value it started with. |
 | `NOSTRINGS_SOCKET` | Path of the helper's socket. Default `$NOSTRINGS_HOME/helper.sock`. Also passed to the helper at launch. It does not move the CLI daemon's socket. |
 | `NOSTRINGS_CLIENT` | Name of the agent, shown in the approval dialog and menu-bar item and written to the log as `client`. `nostrings run` sends it when it creates a session; the default is `nostrings CLI (<session>)`. Over MCP the name is the client's own `clientInfo.name`. |
-| `NOSTRINGS_TRACE` | `1` turns run traces on and `0` off, over `trace.enabled` in the config. Read before every call, like the config. |
+| `NOSTRINGS_TRACE` | `1` (or `true`) turns run traces on and `0` (or `false`) off, over `trace.enabled` in the config. It is read from the environment of the process that hosts the session: the MCP server, or the CLI daemon (so for `nostrings run`, set it before the daemon starts, or `nostrings stop` first). |
 | `NOSTRINGS_DEBUG` | When set, the session process's stderr is copied to the host's stderr. Useful with `nostrings mcp`; the CLI daemon runs detached with no stderr. |
 
 nostrings also sets `NOSTRINGS_IMAGE_MODE` (`inline` over MCP, `file` over the
@@ -137,7 +137,7 @@ setting from another nostrings version does not stop every session.
 | `log.enabled` | `true` | Write `actions.log`. |
 | `log.text` | `false` | Log typed text instead of only its length. |
 | `trace.enabled` | `false` | Write a run trace for each session. See "Run traces". |
-| `trace.keep` | `20` | Trace folders to keep; the oldest are deleted when a new one starts. `0` keeps all. |
+| `trace.keep` | `20` | Trace folders to keep; the oldest are deleted when a new one starts, except those of sessions still running. `0` keeps all. |
 | `daemon.idleMinutes` | `60` | The CLI daemon exits after this long without requests. `0` never exits. |
 | `timeoutMs` | `120000` | Default script time limit for `js` and `run`. |
 | `isolation` | `"strict"` | `strict`: on macOS, scripts run only inside the Seatbelt sandbox; if it cannot apply (for example inside another sandbox), they do not run. `best-effort`: run with whatever isolation this host allows and warn. Linux is always best effort. See `SECURITY.md`. |
@@ -166,12 +166,14 @@ each session (an MCP server's, or one CLI session) writes a folder under
   - `cell`: `cell` (its number in the session), `title`, and `code` as the
     agent sent it.
   - `call`: one request the cell made, written when it ends: `target`
-    (`host`, `device` or `nostrings`), `method`, `app`, `params` (as in the
-    action log, but with typed text; a secret by name only), `ms`, and
-    either `route` and `result` (short results as they are, long ones as
-    `{bytes}` or `{items, bytes}`, images as `{image, width, height}`) or
-    `error` (`code`, `message`).
-  - `stop`: Escape, a time limit, or a device server ending the cell (`by`,
+    (`host`, `device` or `nostrings`), `method`, `app`, `serial` (Android),
+    `params` (as in the action log, but with typed text up to 2,000
+    characters; a secret by name only), `ms`, and either `route`, `result`
+    (short results as they are, long ones as `{bytes}` or `{items, bytes}`,
+    images as `{image, width, height}`) and `imageRef` (the image's name
+    within the call), or `error` (`code`, `message`).
+  - `stop`: Escape, a time limit, a device server ending, or the script
+    stopping itself (`by`: `escape`, `timeout`, `device`, `runner`;
     `reason`).
   - `result`: `ok`, `ms`, the `text` the agent got, and `images`, the files
     of the images it got.
@@ -180,9 +182,11 @@ each session (an MCP server's, or one CLI session) writes a folder under
 The first traced result says where the folder is. `nostrings trace` turns
 the newest folder (or one you name) into a static `index.html`: one section
 per call with its code, its requests in a table, its result and its images.
-The page has no scripts and loads nothing from outside the folder. Files are
-mode 0600 in a 0700 folder. Code is kept up to 100,000 characters and result
-text up to 200,000 per call. A trace holds what the agent saw, including
+The page has no scripts (its Content-Security-Policy blocks them) and links
+only to the trace's own `images/` files. Files are mode 0600 in a 0700
+folder. Code is kept up to 100,000 characters and result text up to 200,000
+per call; a record over 1 MB is replaced by its size, and a trace stops at
+256 MB (the next result says so). A trace holds what the agent saw, including
 screen text and typed text, so read it before you share it;
 `app.typeSecret` values are replaced by `[secret <name>]` as in replies
 (see `SECURITY.md`).

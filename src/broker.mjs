@@ -27,7 +27,7 @@ import { loadConfig, paths, SECRET_NAME, unknownConfigKeys } from "./config.mjs"
 import { listScripts, readScript, saveScript, scriptsDir, SCRIPT_NAME } from "./scripts.mjs";
 import { LOG_LIMIT, scriptLogData } from "./api.mjs";
 import { promptOpen } from "./approval.mjs";
-import { MAX_CODE, MAX_TEXT, resultSummary, Trace } from "./trace.mjs";
+import { MAX_CODE, MAX_PARAM_TEXT, MAX_TEXT, resultSummary, Trace } from "./trace.mjs";
 
 const execFileAsync = promisify(execFile);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -282,8 +282,9 @@ export class Broker {
     let resolveDone;
     const done = new Promise((resolve) => (resolveDone = resolve));
     const trace = this.#traceFor(config);
-    this.#cell = { id, title: title || null, config, trace, started: Date.now(), traceImages: [], stopped: null, images: new Map(), imageBytes: 0, dropped: 0, nextImage: 1, notes: [], queue: [], pumping: false, resolve: resolveDone };
-    trace?.write({ type: "cell", cell: id, ...(title ? { title: this.#scrub(String(title)) } : {}), code: this.#scrub(capText(source, MAX_CODE)) });
+    this.#cell = { id, title: title || null, config, trace, started: Date.now(), traceImages: [], tracedRefs: new Map(), stopped: null, images: new Map(), imageBytes: 0, dropped: 0, nextImage: 1, notes: [], queue: [], pumping: false, resolve: resolveDone };
+    // Scrub, then cut: a cut through a secret would leave part of it.
+    trace?.write({ type: "cell", cell: id, ...(title ? { title: capText(this.#scrub(String(title)), 300) } : {}), code: capText(this.#scrub(String(source ?? "")), MAX_CODE) });
     // The runner gets the settings the script layer reads, not the approval
     // lists or mode.
     const { approval, allow, deny, askFirst, daemon, secrets, trace: _trace, ...forRunner } = config;
@@ -298,7 +299,7 @@ export class Broker {
     }
     if (trace) {
       const text = result.content.filter((c) => c.type === "text").map((c) => c.text).join("\n");
-      trace.write({ type: "result", cell: id, ok: result.ok, ms: Date.now() - cell.started, text: this.#scrub(capText(text, MAX_TEXT)), ...(cell.traceImages.length ? { images: cell.traceImages } : {}) });
+      trace.write({ type: "result", cell: id, ok: result.ok, ms: Date.now() - cell.started, text: capText(this.#scrub(text), MAX_TEXT), ...(cell.traceImages.length ? { images: cell.traceImages } : {}) });
       const broken = trace.takeWarning();
       if (broken) result.content.unshift({ type: "text", text: broken });
     }
@@ -362,8 +363,12 @@ export class Broker {
       else if (item.type === "image" && typeof item.ref === "string") {
         const image = cell.images.get(item.ref);
         if (!image) continue;
-        const traced = cell.trace?.saveImage(image, cell.id);
-        if (traced) cell.traceImages.push(traced);
+        if (cell.trace && !cell.tracedRefs.has(item.ref)) {
+          // One file per image, however many times the result names it.
+          const traced = cell.trace.saveImage(image, cell.id);
+          cell.tracedRefs.set(item.ref, traced);
+          if (traced) cell.traceImages.push(traced);
+        }
         if (this.#imageMode === "file") pushText(this.#saveImage(image, String(item.label ?? "")));
         else out.push({ type: "image", mimeType: image.mimeType, data: image.data });
       }
@@ -604,7 +609,8 @@ export class Broker {
     try {
       const { target, method } = message;
       const p = params ?? (isPlainObject(message.params) ? message.params : {});
-      const app = target === "host" ? this.#hostApp(String(method), p) : target === "device" ? (typeof p.pid === "string" ? p.pid : undefined) : undefined;
+      const found = target === "host" ? this.#hostApp(String(method), p) : target === "device" ? p.pid : undefined;
+      const app = typeof found === "string" ? found.slice(0, 200) : undefined;
       const record = {
         type: "call",
         cell: cell.id,
@@ -615,13 +621,17 @@ export class Broker {
         ...(target === "device" && typeof message.serial === "string" ? { serial: message.serial.slice(0, 64) } : {}),
         params: summarize(method, p, true),
       };
-      if (error) record.error = { code: typeof error?.code === "string" ? error.code : "failed", message: String(error?.message ?? error).slice(0, 1000) };
+      if (error) record.error = { code: typeof error?.code === "string" ? error.code.slice(0, 60) : "failed", message: String(error?.message ?? error) };
       else {
         Object.assign(record, routeOf(result));
         record.result = resultSummary(result);
         if (imageRef) record.imageRef = imageRef;
       }
-      trace.write(this.#scrub(record));
+      // Scrub, then cut.
+      const clean = this.#scrub(record);
+      for (const [key, value] of Object.entries(clean.params)) if (typeof value === "string") clean.params[key] = capText(value, MAX_PARAM_TEXT);
+      if (clean.error) clean.error.message = capText(clean.error.message, 1000);
+      trace.write(clean);
     } catch {
       // Tracing must never break a call.
     }
@@ -859,6 +869,7 @@ export class Broker {
     this.#exitText = `The session process exited (${signal ?? code}); bindings were lost.${why ? `\n${why}` : ""}`;
     this.#closeBackends();
     this.#closed = true;
+    this.#trace?.close();
     if (this.#cell) this.#cell.resolve({ raw: { ok: false, content: [{ type: "text", text: this.#exitText }] } });
     this.#onExit?.(this);
   }
@@ -908,6 +919,7 @@ export class Broker {
     }
     this.#closeBackends();
     this.#closed = true;
+    this.#trace?.close();
   }
 }
 

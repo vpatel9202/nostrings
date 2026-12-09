@@ -8,10 +8,11 @@
   route, a short result or its size, or the error; stops; and the text the
   agent got) and the images it got. `nostrings trace` writes a static
   `index.html` for the newest trace (or a named one); `--list` lists them.
-  `trace.keep` (default 20) deletes the oldest folders. `typeSecret` values
-  are scrubbed as in replies. Off by default. Unit-tested on Linux with fake
-  backends and an end-to-end run through the real runner; not yet run with
-  `smoke --macos` on a Mac.
+  `trace.keep` (default 20) deletes the oldest folders of finished
+  sessions; a trace stops at 256 MB. `typeSecret` values are scrubbed as in
+  replies. Off by default. Unit-tested on Linux with fake backends, plus an
+  end-to-end run through the real runner and the page rendered in
+  Chromium; not yet run with `smoke --macos` on a Mac.
 - No-effect notice: after a `click`, `rightClick`, `typeText` or `setValue`,
   nostrings reads the window again without printing it and compares it with
   the last read. If nothing changed (checked twice, 300 ms apart), one line
