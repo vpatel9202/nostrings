@@ -1241,7 +1241,7 @@ final class Device {
                     for (int i = 0; i < 10; i++) {
                         clearAccessibilityCache();
                         if (editableHolding(d, expected)) return Input.ok("set-text");
-                        if (!Tree.isWeb(field) && i >= 1) break;
+                        if (i == 9 || (!Tree.isWeb(field) && i >= 1)) break;
                         sleep(100);
                     }
                 }

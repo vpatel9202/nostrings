@@ -4,7 +4,8 @@
 
 - Android: typing into a web page field no longer falls back to key events
   when the WebView applies the text late. Non-ASCII text failed with "no key
-  on the virtual keyboard", and ASCII text could be typed twice. The server
+  on the virtual keyboard"; for ASCII text the same race would type it twice
+  (not observed). The server
   now re-checks the field for up to 1 s. When typing does fail, the error
   says why (no focused field, not editable, or the field did not take the
   text). Found and verified on CI emulators, API 34 to 37.

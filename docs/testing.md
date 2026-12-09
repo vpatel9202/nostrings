@@ -444,7 +444,7 @@ hand (`gh workflow run android-emulator.yml`).
 The failures above (bead ns-0bq.6) reproduced on the CI emulators and were
 fixed; `.github/workflows/android-emulator.yml` now also runs API 37
 (`system-images;android-37.0;google_apis;x86_64`), runs on pull requests that
-touch Android code, and is no longer informational. A failing check leaves
+touch Android code, and is no longer informational, except API 36 (below). A failing check leaves
 what it saw in `$NOSTRINGS_SMOKE_DUMP` (the web screen's tree, raw display-0
 captures); the workflow prints it and uploads it as an artifact. Causes:
 - Web typing of `é 😀 日本`: the WebView took the set-text action but applied
@@ -465,13 +465,17 @@ captures); the workflow prints it and uploads it as an artifact. Causes:
 - On API 36 the fixture's WebView renderer crashed once per boot
   (`Renderer process crash detected (code -1)`, no low-memory kill in
   logcat), which by default takes the app down with it. The fixture now
-  reloads the page, and the smoke waits up to 20 s for the page's heading.
+  reloads the page once, and the smoke waits up to 20 s for the page's
+  heading and dumps the tree when it is missing. In 2 of 3 runs the heading
+  was still missing after a 10 s wait although the next check (link, typing,
+  button) passed, so API 36 stays informational in CI until that is
+  understood.
 - The `{foreground: true}` and `moved_to_phone_screen` failures from the
   2026-11-24 Mac run did not reproduce in any CI run.
 
 Results (one session, then two at once, same boot): API 34, 35 and 37 passed
-every check in 3 runs in a row; API 36 passed in 1 of 3 before the 20 s
-page wait, failing only "web content reads" after the renderer crash.
+every check in 3 runs in a row; API 36 passed in 1 of 3, failing only "web
+content reads" after the renderer crash.
 
 ### Android support matrix
 

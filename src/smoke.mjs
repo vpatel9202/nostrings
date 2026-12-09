@@ -248,7 +248,8 @@ export async function runAndroidSmoke({ serial, keep = false } = {}) {
   }
   // The user's screen, watched from outside nostrings: which display has top
   // focus, and a hash of display 0 without its status and navigation bars.
-  // Only the hash is kept, never the image.
+  // Only the hash is kept, never the image (on an emulator, a failing check
+  // may write it to $NOSTRINGS_SMOKE_DUMP).
   const emulator = transport.startsWith("emulator-");
   const watch = async () => {
     const focus = (await adb(["-s", transport, "shell", "dumpsys", "window"]).catch(() => "")).match(/mTopFocusedDisplayId=(-?\d+)/)?.[1] ?? null;
@@ -350,6 +351,7 @@ let heading, link, greet, failedTree;
 try {
 // A cold WebView on a slow emulator can take several seconds to draw.
 heading = (await fx.expect({ role: "heading" }, { timeout: 20000 }).catch(() => null))?.label;
+if (!heading) failedTree = await tree().catch(() => null);
 await fx.click((await fx.find({ role: "link" })).index);
 // The output line, by its text: older WebViews expose no HTML ids.
 const out = async () => (await fx.find({ role: "text", label: /^(nothing yet|link tapped|hello)/ }))?.label;
@@ -433,7 +435,7 @@ JSON.stringify({ code });`);
       const after = await watch();
       step("the phone's screen kept focus", after.focus === before.focus, `top focused display ${before.focus} -> ${after.focus}`);
       // An emulator's screen holds still; a phone's can change under the user.
-      if (after.hash !== before.hash && before.raw && after.raw) {
+      if (emulator && after.hash !== before.hash && before.raw && after.raw) {
         dump("display0-before.raw", before.raw);
         dump("display0-after.raw", after.raw);
       }

@@ -23,11 +23,16 @@ public class Web extends Activity {
         super.onCreate(state);
         WebView web = new WebView(this);
         web.getSettings().setJavaScriptEnabled(true);
-        // A CI emulator short of memory can kill the page's renderer, which
-        // by default takes the whole app down; draw the page again instead.
+        // The page's renderer crashed once per boot on the API 36 CI
+        // emulator, which by default takes the whole app down; draw the page
+        // again instead, once per launch, so a renderer that always crashes
+        // still fails loudly.
         web.setWebViewClient(new WebViewClient() {
             @Override
             public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                if (getIntent().getBooleanExtra("reloaded", false)) return false;
+                getIntent().putExtra("reloaded", true);
+                view.destroy();
                 recreate();
                 return true;
             }
