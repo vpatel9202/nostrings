@@ -5,7 +5,7 @@
 - nostrings installs as a plugin in Claude Code, Codex and Antigravity: one
   command brings the MCP server (`npx -y nostrings@X.Y.Z mcp`, pinned to the
   release) and the skill. The repository root is the plugin and its own
-  marketplace; see docs/agents.md#plugins. On a Mac, `npx -y nostrings setup`
+  marketplace; see docs/agents.md#plugins. On a Mac, `npx -y nostrings@<version> setup`
   still has to run once for the permissions, and the missing-helper error now
   names that command. `npm run version:bump` also updates the plugin
   manifests. Installed from GitHub and listed with Claude Code 2.1.340 and

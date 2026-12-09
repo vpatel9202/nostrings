@@ -116,7 +116,7 @@ stuck or a binding should be dropped.
 First run on a Mac: if a call fails with "Nostrings Helper is missing", the
 one-time setup has not run. It builds a small helper app and asks the user to
 grant Accessibility and Screen Recording in System Settings, so the user has
-to be at the Mac. Ask them to run the setup command the error names in a
-terminal (`npx -y nostrings@<version> setup` for the agent plugin, or
-`nostrings setup` for a global install), then retry. Android needs no
+to be at the Mac. Ask them to run `npx -y nostrings@<version> setup` in a
+terminal, with the version of the plugin's MCP server (`nostrings setup` if
+they installed nostrings globally instead), then retry. Android needs no
 setup, only a device in `adb devices`.

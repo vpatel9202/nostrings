@@ -45,7 +45,7 @@ codex plugin add nostrings@nostrings
 agy plugin install https://github.com/vpatel9202/nostrings
 ```
 
-On a Mac, run `npx -y nostrings setup` once afterwards. It builds the helper
+On a Mac, run `npx -y nostrings@0.7.0 setup` once afterwards. It builds the helper
 and asks for Accessibility and Screen Recording; until then the `js` tool
 answers with that command. Android needs no setup.
 

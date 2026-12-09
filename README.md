@@ -18,11 +18,11 @@ Install it as a plugin, one command per agent:
 ```bash
 claude plugin install nostrings --marketplace vpatel9202/nostrings   # Claude Code
 codex plugin marketplace add vpatel9202/nostrings && codex plugin add nostrings@nostrings   # Codex
-agy plugin install https://github.com/vpatel9202/nostrings          # Antigravity
+agy plugin install https://github.com/vpatel9202/nostrings          # Antigravity (untested)
 ```
 
 The plugin brings the MCP server and the skill that teaches the agent the
-loop. On a Mac, grant permissions once with `npx -y nostrings setup`; Android
+loop. On a Mac, grant permissions once with `npx -y nostrings@0.7.0 setup`; Android
 needs only `adb`. For any other agent, `npm install -g nostrings && nostrings
 init` builds the Mac helper, asks for each permission, finds your agents
 (Claude Code, Codex, Cursor, Gemini CLI, Grok CLI, OpenCode), shows the config
@@ -84,7 +84,7 @@ Requires Node 20.10+. For the Mac side, also the Xcode command line tools
 
 With Claude Code, Codex or Antigravity, install the plugin (commands at the
 top, details in [docs/agents.md](docs/agents.md#plugins)), then on a Mac run
-`npx -y nostrings setup` once for the permissions. With any other agent:
+`npx -y nostrings@0.7.0 setup` once for the permissions. With any other agent:
 
 ```bash
 npm install -g nostrings
