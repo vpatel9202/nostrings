@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The `js` MCP tool text names `app.select()`, `app.contextMenu()` and
+  `app.menu()`, so agents pick pop-up items in one step instead of a click,
+  a read and a second click (#68).
 - Android AppFunctions accept large finite numbers in their `params`, such
   as epoch-millisecond timestamps and ids. GUI control number limits and
   payload nesting/array-length limits still apply (#63).
