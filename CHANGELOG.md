@@ -5,6 +5,8 @@
 - Android AppFunctions accept large finite numbers in their `params`, such
   as epoch-millisecond timestamps and ids. GUI control number limits and
   payload nesting/array-length limits still apply (#63).
+- `phone.callAppFunction()` timeouts over 60000 ms are honored up to the
+  documented 300000; the broker used to cut them to 60000 without saying so.
 - Breaking: `phone.callAppFunction()` `timeout` is now in milliseconds like every
   other timeout (default 30000, at most 300000; it was seconds). A value that
   is not a positive number or is over the cap is refused with `bad_request`

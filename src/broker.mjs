@@ -418,10 +418,12 @@ export class Broker {
       const raw = isPlainObject(message.params) ? message.params : {};
       let params;
       if (target === "device" && method === "_callAppFunction") {
-        const { params: payload, ...controls } = raw;
+        const { params: payload, timeout, ...controls } = raw;
         params = checkParams(controls);
         // The app's schema owns payload numbers, not the GUI coordinate cap.
-        params.params = checkParams(payload, 1, Infinity);
+        if (payload !== undefined) params.params = checkParams(payload, 1, Infinity);
+        // The backend allows up to 300000 ms; the 60 s action clamp would cut it silently.
+        if (timeout !== undefined) params.timeout = checkParams(timeout, 1);
       } else params = checkParams(raw);
       if ((target === "host" || target === "device") && !isRead(method) && promptOpen()) {
         throw coded("Refused: an approval dialog is open; nothing acts until the user answers it.", "busy");
