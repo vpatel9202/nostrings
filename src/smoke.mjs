@@ -265,15 +265,23 @@ export async function runAndroidSmoke({ serial, keep = false } = {}) {
     return { focus, hash };
   };
   // An emulator's home screen updates its app suggestions after any launch,
-  // hidden or not; a static Files screen shows only what nostrings changes.
+  // hidden or not, so display 0 shows a screen that holds still: the "About"
+  // settings page, as the two-session smoke uses. (Files was used before, but
+  // its empty state draws late and animates, and failed this check on CI
+  // emulators. Settings is started with `am`, not nostrings, so no approval
+  // dialog is involved.) Then wait until two captures 2 s apart agree, so a
+  // slow first draw is not read as nostrings' doing.
   if (emulator) {
     await adb(["-s", transport, "shell", "input", "keyevent", "KEYCODE_WAKEUP"]).catch(() => {});
     await adb(["-s", transport, "shell", "wm", "dismiss-keyguard"]).catch(() => {});
-    // (Not Settings: it is an ask-first app, and a stray inspect of it would
-    // raise an approval dialog on the Mac.)
-    const files = (await adb(["-s", transport, "shell", "cmd", "package", "resolve-activity", "--brief", "-c", "android.intent.category.LAUNCHER", "-a", "android.intent.action.MAIN", "com.google.android.documentsui"]).catch(() => "")).trim().split("\n").at(-1);
-    if (files && files.includes("/")) await adb(["-s", transport, "shell", "am", "start", "-W", "-n", files]).catch(() => {});
-    await new Promise((r) => setTimeout(r, 1500));
+    await adb(["-s", transport, "shell", "am", "start", "-W", "-a", "android.settings.DEVICE_INFO_SETTINGS"]).catch(() => {});
+    let last = null;
+    for (let i = 0; i < 15; i++) {
+      await new Promise((r) => setTimeout(r, 2000));
+      const now = (await watch()).hash;
+      if (now && now === last) break;
+      last = now;
+    }
   }
   const before = await watch();
   // The fixture is ours: skip its dialog. Ask-first apps and a locked phone still ask.
@@ -392,7 +400,15 @@ const t = await tree();
 JSON.stringify({ row0: /button "Row 0"/.test(t), first: t.match(/button "(Row \\d+)"/)?.[1] });`);
     step("scroll moves the list", scrolled.row0 === false, scrolled.error ?? `first row ${scrolled.first}`);
     const listLine = await run(`JSON.stringify({ line: (await tree()).match(/^\\s*\\d+ list[^\\n]*/m)?.[0]?.trim() })`);
-    step("the list's line counts all 200 rows, not only those on screen", /\(200 rows\b/.test(listLine.line ?? ""), listLine.error ?? listLine.line);
+    // Android 14 to 16 ListView reports its count as -1 on purpose (AOSP
+    // change "Use -1 for ListView CollectionInfo"), so there is nothing to
+    // show; a count that is there must be right.
+    const sdk = Number((await adb(["-s", transport, "shell", "getprop", "ro.build.version.sdk"]).catch(() => "")).trim());
+    if (sdk >= 34 && sdk <= 36 && !/\(\d+ rows?\b/.test(listLine.line ?? "")) {
+      process.stdout.write(`info  the list's line has no row count (API ${sdk}'s ListView reports none): ${listLine.line}\n`);
+    } else {
+      step("the list's line counts all 200 rows, not only those on screen", /\(200 rows\b/.test(listLine.line ?? ""), listLine.error ?? listLine.line);
+    }
 
     const shot = await run(`
 const img = await fx.getScreenshot({ format: "png" });

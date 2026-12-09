@@ -1198,9 +1198,7 @@ final class Device {
         return false;
     }
 
-    private String debugType = "";
     private JSONObject type(String text, int d, Input input) throws Exception {
-        debugType = "nofield";
         AccessibilityNodeInfo field = inputFocus(d);
         // Right after a tap the field may not have focus yet (web pages move
         // it a moment later, and later still on a busy phone); look again,
@@ -1225,9 +1223,7 @@ final class Device {
             if (max > 0 && expected.length() > max && input.typeKeys(text)) return Input.ok("keys");
             Bundle args = new Bundle();
             args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, expected);
-            boolean took = field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args);
-            debugType = "class=" + field.getClassName() + " took=" + took + " before=[" + before + "] sel=" + start + "," + end + " max=" + max;
-            if (took) {
+            if (field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) {
                 Bundle sel = new Bundle();
                 sel.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, start + text.length());
                 sel.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, start + text.length());
@@ -1235,12 +1231,19 @@ final class Device {
                 sleep(60);
                 field.refresh();
                 String now = field.getText() == null ? "" : field.getText().toString();
-                debugType += " now=[" + now + "] holding=" + editableHolding(d, expected);
                 if (now.equals(expected)) return Input.ok("set-text");
                 if (now.equals(before)) {
-                    // Web nodes stay stale after refresh(); look again fresh.
-                    clearAccessibilityCache();
-                    if (editableHolding(d, expected)) return Input.ok("set-text");
+                    // A WebView applies set-text asynchronously, and its nodes
+                    // stay stale after refresh(): look again, fresh, for up to
+                    // 1 s (a slow emulator took over 60 ms) before falling
+                    // back to keys, which would type the text a second time
+                    // if it lands late.
+                    for (int i = 0; i < 10; i++) {
+                        clearAccessibilityCache();
+                        if (editableHolding(d, expected)) return Input.ok("set-text");
+                        if (!Tree.isWeb(field) && i >= 1) break;
+                        sleep(100);
+                    }
                 }
                 if (now.equals(before)) {
                     // The field ignored it: fall through to key events.
@@ -1254,7 +1257,7 @@ final class Device {
         String why = field == null ? "no field on this screen has input focus"
                 : !field.isEditable() ? "the focused element is not an editable field"
                 : "the focused field did not take the text directly";
-        throw new Server.Coded("bad_key", "This text has characters with no key on the virtual keyboard, and " + why + " DEBUG " + debugType);
+        throw new Server.Coded("bad_key", "This text has characters with no key on the virtual keyboard, and " + why);
     }
 
     // ---- screenshots

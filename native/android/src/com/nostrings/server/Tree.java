@@ -252,7 +252,6 @@ final class Tree {
         if (n.isEditable()) o.put("settable", true);
         // A list or grid's size, including rows scrolled out of view; -1 is unknown.
         AccessibilityNodeInfo.CollectionInfo collection = n.getCollectionInfo();
-        if (role.equals("AXList")) o.put("help", "dbg " + n.getClassName() + " " + (collection == null ? "null" : collection.getRowCount() + "x" + collection.getColumnCount()));
         if (collection != null && role.equals("AXList")) {
             if (collection.getRowCount() >= 0) o.put("rowCount", collection.getRowCount());
             if (collection.getColumnCount() >= 0) o.put("columnCount", collection.getColumnCount());

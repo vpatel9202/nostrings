@@ -41,9 +41,6 @@ jobs:
           "$sdkmanager" "platforms;$ANDROID_PLATFORM" "build-tools;$ANDROID_BUILD_TOOLS" >/dev/null
           sh native/android/build.sh
       - run: npm ci
-      - name: List the emulator images this runner can get
-        run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --list 2>/dev/null | grep -E 'system-images;android-3[4-9]' | grep x86_64 | sort -u || true
       - name: Smoke on the API ${{ matrix.api }} emulator
         env:
           NOSTRINGS_SMOKE_DUMP: ${{ github.workspace }}/smoke-dump
