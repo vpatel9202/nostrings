@@ -322,13 +322,15 @@ export function codexComputerUseEnv(env = {}) {
 }
 
 // A run where the model is told only about browser control measures a
-// different product, so refuse it as an infrastructure failure instead.
+// different product, so refuse it as an infrastructure failure instead. The
+// check looks for the `cua` API itself (as in `cua.getApp`), never for the
+// instructions string the harness supplied above.
 export function assertCodexComputerUse(setup) {
   const js = setup.tools.find((t) => t.name === "js");
-  const text = `${setup.instructions}\n${js?.description ?? ""}`;
-  if (!/computer use|\bcua\b/i.test(text)) {
+  const text = `${setup.instructions.replaceAll(CODEX_CU_INSTRUCTIONS, "")}\n${js?.description ?? ""}`;
+  if (!/\bcua\.[A-Za-z_]/.test(text)) {
     throw new Error(
-      "cua_repl does not describe computer use to the model (its instructions and js tool mention only other surfaces). " +
+      "cua_repl does not describe the cua computer-use API to the model (its instructions and js tool mention only other surfaces). " +
         "Turn on Codex's computer-use plugins, relaunch the ChatGPT app, and check the plugin's .mcp.json; see bench/README.md.",
     );
   }
@@ -337,10 +339,13 @@ export function assertCodexComputerUse(setup) {
 
 async function codexSetup() {
   const config = codexPluginConfig();
+  const env = codexComputerUseEnv(config.env);
+  const changed = Object.keys(env).filter((k) => env[k] !== config.env?.[k]);
+  if (changed.length) console.warn(`codex-cu: the plugin config has Codex computer use off; the bench set ${changed.join(", ")}`);
   const session = `bench-${process.pid}-${Date.now()}`;
   let turn = 0;
   const setup = await mcpSetup("codex-cu", config.command, config.args, {
-    env: codexComputerUseEnv(config.env),
+    env,
     capabilities: { elicitation: { form: {} } },
     async onRequest(method, params) {
       if (method !== "elicitation/create") throw new Error(`${method} is not supported`);

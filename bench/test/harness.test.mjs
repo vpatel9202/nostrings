@@ -59,7 +59,9 @@ test("codex-cu runs with Codex computer use turned on", () => {
 
 test("codex-cu refuses a server that only describes browser control", () => {
   const setup = (instructions, description) => ({ instructions, tools: [{ name: "js", description }] });
-  assert.throws(() => assertCodexComputerUse(setup("Control the browser.", "Runs JavaScript with a browser tab.")), /does not describe computer use/);
-  assert.ok(assertCodexComputerUse(setup("Control desktop apps on macOS through Computer Use.", "")));
-  assert.ok(assertCodexComputerUse(setup("", "Call cua.getApp(bundleId) to drive an app.")));
+  assert.throws(() => assertCodexComputerUse(setup("Control the browser.", "Runs JavaScript with a browser tab.")), /does not describe/);
+  // The instructions the harness itself supplies prove nothing.
+  assert.throws(() => assertCodexComputerUse(setup(CODEX_CU_INSTRUCTIONS, "Runs JavaScript in cua_repl.")), /does not describe/);
+  assert.throws(() => assertCodexComputerUse(setup("Computer Use is not enabled.", "")), /does not describe/);
+  assert.ok(assertCodexComputerUse(setup(CODEX_CU_INSTRUCTIONS, "Call cua.getApp(bundleId) to drive an app.")));
 });
