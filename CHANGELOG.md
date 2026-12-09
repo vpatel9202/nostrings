@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- `app.typeSecret(name)` types a password or token without it entering the
+  agent's context. Secrets are named in the config under `secrets`, each
+  read from an environment variable or the macOS Keychain and limited to the
+  apps listed for it. The script sends only the name; the host reads the
+  value and Nostrings Helper (or the Android server) types it only into a
+  password field of a listed app, checked right before typing, unless the
+  entry sets `"anyField": true`. Every reply, error and action log line has
+  the value replaced by `[secret <name>]`. See SECURITY.md#secrets. The
+  helper changed: run `nostrings setup`. Unit-tested and type-checked in CI;
+  the new `smoke --macos` checks have not yet run on a Mac, and the Android
+  path is not yet run on a device.
+
 - Config typos are no longer ignored. A word setting outside its choices
   (`"input": "fg"`, `"screenshot": {"format": "jpg"}`, `androidScreen`) or a
   value of the wrong type or out of range (`"cursor": "false"`,

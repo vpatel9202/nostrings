@@ -726,6 +726,21 @@ JSON.stringify({ t0, t1: Date.now(), taps: await label("taps"), echo: await labe
   return passed;
 }
 
+// Names a throwaway secret for the fixture in the user's config; returns a
+// function that puts the file back as it was.
+async function addSmokeSecret(bundleId) {
+  const { paths } = await import("./config.mjs");
+  const before = fs.existsSync(paths.config) ? fs.readFileSync(paths.config, "utf8") : null;
+  const config = before ? JSON.parse(before) : {};
+  config.secrets = { ...(config.secrets ?? {}), nostringsSmoke: { env: "NOSTRINGS_SMOKE_SECRET", apps: [bundleId] } };
+  fs.mkdirSync(paths.home, { recursive: true, mode: 0o700 });
+  fs.writeFileSync(paths.config, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
+  return () => {
+    if (before == null) fs.rmSync(paths.config, { force: true });
+    else fs.writeFileSync(paths.config, before, { mode: 0o600 });
+  };
+}
+
 // `nostrings smoke --macos`: every capability row the fixture app
 // (native/macos/fixture) can show, through the MCP server. The fixture logs
 // what reached it, so each check reads that log, not a model. Background
@@ -750,6 +765,10 @@ export async function runMacSmoke({ keep = false, foreground = true } = {}) {
   const fixturePid = (await raw.request("resolveApp", { query: fixture.FIXTURE_BUNDLE_ID })).pid;
   await raw.request("pasteStash", { pid: fixturePid, op: "stash", text: "" }).catch(() => {});
   const frontBefore = frontmostApp();
+  // typeSecret checks: a throwaway secret, set in the MCP server's
+  // environment and, for those checks only, named in the user's config.
+  const smokeSecret = `ns-smoke-${Math.random().toString(36).slice(2, 10)}`;
+  process.env.NOSTRINGS_SMOKE_SECRET = smokeSecret;
   const mcp = client();
   const since = () => fixture.readFixtureLog().length;
   const events = (from, name) => fixture.readFixtureLog().slice(from).filter((e) => e.event === name);
@@ -782,6 +801,22 @@ export async function runMacSmoke({ keep = false, foreground = true } = {}) {
     await check("typeText {exact: true} inserts through accessibility", `await fx.click((await fx.find({id: "notes"})).index); await fx.pressKey("super+a BackSpace"); await fx.typeText("nostrings exact 0123", {exact: true}); if (!/^ax-insert/.test(fx.lastRoute)) throw new Error("route " + fx.lastRoute)`, "notes", (e) => e.value === "nostrings exact 0123");
     const noField = await run(`let code = "no error"; try { await fx.click((await fx.find({id: "canvas"})).index); await fx.typeText("x", {exact: true}); } catch (e) { code = e.code; } code`);
     step("typeText {exact: true} without a text field fails (exact_unavailable)", /exact_unavailable/.test(noField.text), noField.text);
+    const restoreConfig = await addSmokeSecret(fixture.FIXTURE_BUNDLE_ID);
+    try {
+      const typed = await check("typeSecret: types into the password field", `await fx.click((await fx.find({id: "password"})).index); await fx.pressKey("super+a BackSpace"); await fx.typeSecret("nostringsSmoke"); console.log(fx.lastRoute)`, "text", (e) => e.field === "password" && e.value === `(${smokeSecret.length} chars)`);
+      const from = since();
+      const plain = await run(`let code = "no error"; try { await fx.click((await fx.find({id: "name"})).index); await fx.typeSecret("nostringsSmoke"); } catch (e) { code = e.code; } code`);
+      await new Promise((res) => setTimeout(res, 300));
+      const intoName = events(from, "text").filter((e) => e.field === "name");
+      step("typeSecret: a plain text field is refused (not_secure_field) and gets nothing", /not_secure_field/.test(plain.text) && intoName.length === 0, `${plain.text} ${JSON.stringify(intoName)}`);
+      const read = await run(`await fx.getAXState(); await fx.text((await fx.find({id: "password"})).index)`);
+      const { paths } = await import("./config.mjs");
+      const log = fs.existsSync(paths.log) ? fs.readFileSync(paths.log, "utf8").split("\n").slice(-200).join("\n") : "";
+      const seen = [typed.text, plain.text, read.text, log].filter((t) => t.includes(smokeSecret)).length;
+      step("typeSecret: the value is in no result, read or action log line", seen === 0, `found in ${seen} places`);
+    } finally {
+      restoreConfig();
+    }
     await check("type into web content", `await fx.click((await fx.find({role: "text field", text: "Web field"})).index); await fx.typeText("web ok")`, "web", (e) => e.what === "input:web ok");
     await check("click web content", `await fx.click((await fx.find({role: "button", label: "Web button"})).index)`, "web", (e) => e.what === "button");
     const canvas = `(await fx.find({id: "canvas"})).index`;

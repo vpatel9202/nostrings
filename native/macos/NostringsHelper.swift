@@ -878,6 +878,30 @@ func typeText(_ params: [String: Any]) throws -> [String: Any] {
     return [:]
 }
 
+// app.typeSecret: the broker sends `secretApps` (and `anyField` when the
+// user allowed any field) with a secret's value. Checked here, after the
+// input route made the window key and right before typing: the keys go to
+// an app on that list, into a password field (whose value Accessibility and
+// screenshots do not show), or nothing is typed.
+func checkSecretTarget(_ params: [String: Any]) throws {
+    guard let apps = params["secretApps"] as? [String] else { return }
+    let pid = pid_t(try params.requireInt("pid"))
+    let bundle = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? ""
+    if !apps.contains(where: { $0.caseInsensitiveCompare(bundle) == .orderedSame }) {
+        throw HelperError("This secret may only be typed into \(apps.joined(separator: ", ")), not \(bundle.isEmpty ? "pid \(pid)" : bundle). Nothing was typed.", code: "denied")
+    }
+    // Foreground keys go to whatever app is in front.
+    if params.string("mode") != "background" && NSWorkspace.shared.frontmostApplication?.processIdentifier != pid {
+        throw HelperError("\(bundle) is not in front, so the keys could reach another app. Nothing was typed.", code: "not_secure_field")
+    }
+    if params.bool("anyField") == true { return }
+    let app = AXUIElementCreateApplication(pid)
+    guard let focused: AXUIElement = axAttr(app, kAXFocusedUIElementAttribute),
+          (axAttr(focused, kAXSubroleAttribute) as String?) == "AXSecureTextField" else {
+        throw HelperError("The focused element is not a password field; click the password field first. Nothing was typed.", code: "not_secure_field")
+    }
+}
+
 // typeText(text, {exact: true}): inserts each run of text through
 // Accessibility (kAXSelectedTextAttribute on the focused element), so the
 // app's text system does not autocorrect or autocomplete it. \n and \t
@@ -2915,8 +2939,8 @@ func dispatch(_ connection: Connection, _ method: String, _ params: [String: Any
         p["value"] = true
         return try guarded(p) { try setValue(p) }
     case "keys": return try withInputRoute(params, .keys) { try withKeyTarget(params) { try pressKeys(params) } }
-    case "type": return try withInputRoute(params, .keys) { try withKeyTarget(params) { try typeText(params) } }
-    case "insertText": return try withInputRoute(params, .keys) { try withKeyTarget(params) { try insertText(params) } }
+    case "type": return try withInputRoute(params, .keys) { try withKeyTarget(params) { () throws -> [String: Any] in try checkSecretTarget(params); return try typeText(params) } }
+    case "insertText": return try withInputRoute(params, .keys) { try withKeyTarget(params) { () throws -> [String: Any] in try checkSecretTarget(params); return try insertText(params) } }
     case "click": return try withInputRoute(params, .mouse) { try click(params) }
     case "cursor": return try cursorCommand(params)
     case "makeKey":

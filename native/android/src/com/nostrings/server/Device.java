@@ -1105,6 +1105,7 @@ final class Device {
                 return Input.ok("keys");
             }
             case "type":
+                if (p.has("secretApps")) return typeSecret(p, d, input);
                 return type(p.getString("text"), d, input);
             case "click": {
                 float x = (float) p.getDouble("x"), y = (float) p.getDouble("y");
@@ -1196,6 +1197,29 @@ final class Device {
             }
         }
         return false;
+    }
+
+    // app.typeSecret: the broker sends `secretApps` (and `anyField` when the
+    // user allowed any field) with a secret's value. Typed only into the
+    // focused field of a listed app, a password field unless anyField, and
+    // never as keys to whatever has focus when no field does.
+    private JSONObject typeSecret(JSONObject p, int d, Input input) throws Exception {
+        JSONArray apps = p.getJSONArray("secretApps");
+        AccessibilityNodeInfo field = inputFocus(d);
+        for (int i = 0; i < 15 && (field == null || !field.isEditable()); i++) {
+            sleep(100);
+            clearAccessibilityCache();
+            field = inputFocus(d);
+        }
+        if (field == null || !field.isEditable()) throw new Server.Coded("not_secure_field", "No text field has focus; tap the password field first. Nothing was typed.");
+        String pkg = field.getPackageName() == null ? "" : field.getPackageName().toString();
+        boolean listed = false;
+        for (int i = 0; i < apps.length(); i++) if (apps.getString(i).equalsIgnoreCase(pkg)) listed = true;
+        if (!listed) throw new Server.Coded("denied", "This secret may only be typed into " + apps.join(", ").replace("\"", "") + ", not " + pkg + ". Nothing was typed.");
+        if (!p.optBoolean("anyField", false) && !field.isPassword()) throw new Server.Coded("not_secure_field", "The focused field is not a password field; tap the password field first. Nothing was typed.");
+        JSONObject out = type(p.getString("text"), d, input);
+        out.remove("value"); // what the field holds now: the secret, or part of it
+        return out;
     }
 
     private JSONObject type(String text, int d, Input input) throws Exception {

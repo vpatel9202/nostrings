@@ -140,6 +140,7 @@ setting from another nostrings version does not stop every session.
 | `settleMs` | `80` | Pause after each action, in milliseconds. |
 | `androidScreen` | unset | `phone`: Android apps run on the phone's own screen instead of a hidden one (Android 14+). `hidden` is the same as unset. |
 | `androidSettleMs` | unset | A fixed pause after each Android action, in milliseconds, instead of waiting for the app to go quiet. |
+| `secrets` | unset | Named passwords and tokens that `app.typeSecret(name)` types without the agent seeing them: `{"github": {"env": "GITHUB_TOKEN", "apps": ["com.apple.Safari"]}}` or `{"keychain": {"service": "nostrings", "account": "github"}, ...}`. `apps` is required; `"anyField": true` also allows non-password fields. See `SECURITY.md#secrets`. |
 
 `screenshot.maxLongSide` and `maxPixels` set the image scale; see "Coordinates
 and images" in `design.md`. Check order for each app: `deny`, `allow`, the

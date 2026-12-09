@@ -101,6 +101,59 @@ One target is refused: Nostrings Helper itself
 (`io.github.vpatel9202.nostrings.helper`). Its windows are the approval
 dialogs, and an agent that could press them would approve itself.
 
+## Secrets
+
+`app.typeSecret(name)` types a password or token into an app without the
+value entering the agent's context. You name each secret in
+`~/.nostrings/config.json`, with where to read it and the apps it may go to:
+
+```json
+{
+  "secrets": {
+    "github": { "keychain": { "service": "nostrings", "account": "github" }, "apps": ["com.apple.Safari"] },
+    "staging-db": { "env": "STAGING_DB_PASSWORD", "apps": ["com.example.dbclient"] }
+  }
+}
+```
+
+- **Where the value comes from.** `env`: an environment variable of the
+  nostrings MCP server (set it in the agent's MCP config `env` block, not in
+  a shell the agent can read) or of the CLI daemon when it started.
+  `keychain` (macOS): a generic password in your login Keychain, read with
+  `/usr/bin/security`. Make one with
+  `security add-generic-password -s nostrings -a github -w` (it prompts for
+  the value, so it stays out of your shell history). An item `security`
+  created lists it as trusted, so reading it does not prompt; an item another
+  app created makes macOS ask, and Always Allow there lets any program that
+  runs `security` read it without asking.
+- **The agent never holds it.** The script sends only the name. The host
+  process reads the value when the request comes and passes it to Nostrings
+  Helper or the phone; the runner process, the call's result and the action
+  log never get it (the log records `{"secret": "github"}`, even with
+  `log.text` on).
+- **Where it can land.** Nostrings Helper (or the phone's server) checks,
+  right before typing, that the target app is on the secret's `apps` list
+  and that the focused element is a password field (`AXSecureTextField` on
+  macOS, a password input on Android), whose value neither Accessibility nor
+  a screenshot shows. On the foreground route the app must also be in front.
+  Otherwise nothing is typed (`not_secure_field`, `denied`). `"anyField":
+  true` drops the password-field check for a secret that goes into a normal
+  field (an API token box); the value is then visible in screenshots of
+  that field.
+- **Scrubbed from replies.** Once a session has read a secret, every reply
+  to the script has that value replaced by `[secret <name>]`: tree values,
+  `text()`, OCR results, clipboard reads, error messages and action log
+  lines. Screenshots are pictures and are not changed. Values must be 4 to
+  4096 characters. A value cut short in a read (reads keep 160 characters)
+  is not recognized.
+- **What it does not stop.** An agent with a shell can read your config,
+  environment and Keychain items itself (`security find-generic-password`),
+  and anything running as you can too. `typeSecret` keeps a secret out of
+  the model's context in normal use; it does not hide a secret from a
+  process that goes looking for it. An approved app that receives a secret
+  can do whatever it does with it, so list only the apps that should get
+  it.
+
 ## What does not
 
 - Code running as your user can edit `~/.nostrings/config.json` and approve
