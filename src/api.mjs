@@ -8,6 +8,7 @@ import { center, toImage, toScreen, viewFor } from "./geometry.mjs";
 import { createHash } from "node:crypto";
 import { parseKeys } from "./keys.mjs";
 import { closest } from "./suggest.mjs";
+import { withRetry } from "./errors.mjs";
 
 // Roles where pressing through accessibility is the same as a click and
 // works without bringing the app to the front.
@@ -49,6 +50,7 @@ function describeTarget(target) {
 export function notResponding(name) {
   const error = new Error(`${name} isn't responding to Accessibility (busy or hung), so it can't be read or driven right now. Wait and try again; if it stays stuck, the app may need to be quit (app.quit()) and reopened.`);
   error.code = "not_responding";
+  withRetry(error);
   return error;
 }
 
@@ -425,6 +427,7 @@ export class App {
       if (away.length) {
         const error = new Error(`${this.name}'s window${away.length > 1 ? "s are" : " is"} on another Space (full screen or another desktop), where it can't be read. app.activate() switches there; app.window().restore() then leaves full screen.`);
         error.code = "other_space";
+        withRetry(error);
         throw error;
       }
       // A windowless app (the Dock, a menu bar app, an app whose last window
@@ -1391,6 +1394,7 @@ export class App {
       if (!found) {
         const error = new Error(`app.choosePath(): no open or save panel is showing in ${this.name}. Open one first (for example app.menu("File > Open…") or "File > Save…"), then wait for it (await app.expect({role: "sheet"}) for a sheet; an app-modal panel is its own window: app.windows()). Nothing was typed.`);
         error.code = "no_file_panel";
+        withRetry(error);
         throw error;
       }
       const nameField = found.inside.find(isNameField);
@@ -1431,6 +1435,7 @@ export class App {
       if (!(await poll((p) => goToCount(p) > before, t.goToOpen))) {
         const error = new Error(`app.choosePath(): the Go to Folder field did not open within ${t.goToOpen / 1000} s of Cmd+Shift+G in ${this.name}'s panel, so no path was typed. Read the tree to see what the panel shows.`);
         error.code = "go_to_folder_missing";
+        withRetry(error);
         throw error;
       }
       // The Go To field keeps the last path, selected; replace it.
@@ -1442,6 +1447,7 @@ export class App {
       if (!(await poll((p) => p && goToCount(p) <= before, t.goToClose))) {
         const error = new Error(`app.choosePath(): the Go to Folder field is still open after Return, so the panel did not go to ${JSON.stringify(go)}. The folder may not exist. Press Escape to close the field.`);
         error.code = "go_to_folder_failed";
+        withRetry(error);
         throw error;
       }
       if (options.confirm === false) return;
@@ -1452,6 +1458,7 @@ export class App {
       if (!(await poll((p) => !p, t.panelClose))) {
         const error = new Error(`app.choosePath(): the panel is still open ${t.panelClose / 1000} s after confirming ${JSON.stringify(target)}. A replace prompt, an error, or a disabled Open or Save button may be showing: read the tree.`);
         error.code = "file_panel_open";
+        withRetry(error);
         throw error;
       }
     });

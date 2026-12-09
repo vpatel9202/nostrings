@@ -648,6 +648,67 @@ await clock.getAXState();
   usually blocks a failed probe;
   `nostrings smoke --android` runs an end-to-end check with a test app.
 
+## Errors and retries
+
+A failed call throws an `Error` with `code`, `retry` and `hint`. `retry`
+says whether calling again is safe:
+
+- `safe`: nothing changed; the same call may work after a short wait.
+- `check_first`: the action may have happened, in whole or in part; read the
+  screen before repeating it, so it is not done twice.
+- `fix_first`: nothing changed, and the same call fails until the cause is
+  fixed (the hint says how).
+- `no`: don't retry. The user refused or stopped it, or the device can't
+  do it; ask the user or take another route.
+
+A script can branch on it (`catch (e) { if (e.retry === "safe") ... }`).
+An error a cell does not catch prints one more line under its message:
+`[stale_index] retry: fix_first. Read the tree again and use the new index.`
+A code not in this table counts as `check_first`. Errors without a code
+(syntax errors, a script's own `throw`) have no `retry`.
+
+| Code | Retry | Hint |
+|---|---|---|
+| `denied` | `no` | The user or the deny list refused this app. Don't retry; ask the user. |
+| `not_allowed` | `no` | The app is not on the allow list. Ask the user to run nostrings allow with the app's name. |
+| `needs_approval` | `no` | No dialog could ask the user. Ask them, then they run the command in the message. |
+| `stopped` | `no` | The user or a time limit stopped the call. Don't redo it unless the user asks. |
+| `cancelled` | `no` | The call was cancelled before it ran (Escape or Stop). Don't redo it unless the user asks. |
+| `open_on_phone` | `no` | The user has this app open on the phone. Nothing changed; ask them to close it, or use {foreground: true}. |
+| `open_in_other_session` | `no` | Another nostrings session has this app open. Wait for it to finish. |
+| `unsupported` | `no` | This device can't do this. Take another route. |
+| `hidden_unavailable` | `no` | Hidden screens need Android 14 or later. Use {foreground: true}. |
+| `not_visible` | `safe` | The app is not on screen yet (starting, or it closed). Wait, or app.activate(), then retry. |
+| `activate_failed` | `safe` | Bringing an app forward twice does no harm. If it keeps failing, a modal dialog or another Space may be in the way. |
+| `background_unavailable` | `safe` | nostrings falls back to foreground input by itself. |
+| `background_unconfirmed` | `safe` | nostrings falls back to foreground input by itself. |
+| `locked` | `fix_first` | The screen is locked. Wait for the user to unlock it. |
+| `stale_index` | `fix_first` | Read the tree again and use the new index. |
+| `no_window` | `fix_first` | The window is gone or not capturable. Check app.windows() and pick another. |
+| `no_frame` | `fix_first` | The element is not on screen. Scroll it into view or use another element. |
+| `not_found` | `fix_first` | Nothing matched. Check the name (ui.apps()) or the query. |
+| `not_running` | `fix_first` | The app has quit. Open it again (app.activate()). |
+| `permission` | `fix_first` | An OS permission is missing. Run nostrings doctor and ask the user to grant it. |
+| `bad_key` | `fix_first` | Nothing was pressed. Fix the key name. |
+| `bad_request` | `fix_first` | Fix the arguments. |
+| `exact_unavailable` | `fix_first` | Nothing was inserted. Focus a text field first, or use typeText(). |
+| `not_owned` | `fix_first` | That window belongs to another app. Use this app's window. |
+| `outside_app` | `fix_first` | Nothing was sent: another window covers that point. Raise this app's window or use another point. |
+| `other_space` | `fix_first` | The window is on another Space. app.activate() switches there. |
+| `label_only` | `fix_first` | Nothing was renamed. Follow the steps in the message. |
+| `phone_screen_only` | `fix_first` | This key acts on the phone's own screen. Use {foreground: true}. |
+| `no_file_panel` | `fix_first` | Nothing was typed. Open the file panel first. |
+| `go_to_folder_missing` | `fix_first` | No path was typed. Read the tree to see what the panel shows. |
+| `not_responding` | `check_first` | The app is busy or hung. Reads are safe to repeat after a wait; an action may still land, so read before repeating it. |
+| `action_failed` | `check_first` | Apps sometimes report a failure for an action that worked. Read before repeating it. |
+| `go_to_folder_failed` | `check_first` | The panel may be in another folder now. Read the tree before trying again. |
+| `file_panel_open` | `check_first` | The file may already be saved or chosen, or a prompt is showing. Read the tree first. |
+| `moved_to_phone_screen` | `check_first` | The app moved itself to the phone's screen. Read it before acting again. |
+| `timeout` | `check_first` | The call may still have run. Check its effect before repeating it. |
+| `app_function_error` | `check_first` | The app reported an error; it may have done part of the work. Check before repeating. |
+| `failed` | `check_first` | Unknown failure; the action may have happened. Read before repeating it. |
+| `error` | `check_first` | Unknown failure; the action may have happened. Read before repeating it. |
+
 ## Known limits
 
 - **Pop-up menus and your keyboard.** While a background app's pop-up menu is

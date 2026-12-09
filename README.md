@@ -329,6 +329,8 @@ Everything else is public API. No OpenAI, Anthropic, or other vendor binaries.
 - `app.pressKey("ctrl+a")` uses xdotool names (`super` is Cmd). `app.typeText("text\n")`.
 - A click, `typeText` or `setValue` that leaves the window as it was prints
   `(no visible change: ...)`; `app.lastEffect` is `"changed"`, `"none"` or `null`.
+- Errors say whether a retry is safe: `e.retry` is `safe`, `check_first`
+  (the action may have happened), `fix_first` or `no`, with a one-line `e.hint`.
 - `app.getScreenshot()` is the only way to get an image; `app.ocr()` reads
   text from screens the tree cannot describe.
 - `ui.scripts.save / list / run` for saved scripts; `ui.clipboard`,

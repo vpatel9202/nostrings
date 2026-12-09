@@ -197,6 +197,9 @@ Replies carry `{message, code}`. Codes the macOS helper uses:
 
 Clients act on `background_unavailable` and `background_unconfirmed` by
 falling back to the foreground route; every other code is an error.
+The scripting layer adds whether a retry is safe and a hint to each code
+(`src/errors.mjs`, listed in api.md "Errors and retries"); a new code needs
+an entry there, or it counts as `check_first`.
 
 `cancel` (no params) is answered at once, ahead of queued requests: requests
 this connection queued before it fail with `cancelled`, and the one running
