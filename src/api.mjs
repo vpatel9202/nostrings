@@ -7,6 +7,7 @@ import { actionName, diffTrees, formatTree, nodeRecord, outlineTree } from "./ax
 import { center, toImage, toScreen, viewFor } from "./geometry.mjs";
 import { createHash } from "node:crypto";
 import { parseKeys } from "./keys.mjs";
+import { closest } from "./suggest.mjs";
 
 // Roles where pressing through accessibility is the same as a click and
 // works without bringing the app to the front.
@@ -464,6 +465,7 @@ export class App {
   async getScreenshot(options = {}) {
     const { window, emit = true } = options;
     const shot = this.#ctx.config.screenshot;
+    checkImageOptions(options);
     const view = await this.#refreshView(window);
     if (view.windowless) throw new Error(`${this.name} has no window to capture; ui.screenshot() captures the whole screen`);
     if (view.windowId == null) throw new Error(`Cannot find a capturable window id for ${this.name}`);
@@ -1506,6 +1508,7 @@ function macSystem(ctx, gbRef) {
     async screenshot(options = {}) {
       mac();
       ctx.checkAbort();
+      checkImageOptions(options);
       const { view } = await displayView(options.display ?? 0);
       const shot = ctx.config.screenshot;
       const image = await backend.request("screenCapture", { display: options.display ?? 0, width: view.width, height: view.height, format: options.format ?? shot.format, quality: (options.quality ?? shot.quality) / 100 });
@@ -1687,6 +1690,13 @@ function macSystem(ctx, gbRef) {
   };
 }
 
+// The helper makes a JPEG only for "jpeg" and a PNG for anything else, so a
+// typo ("jpg") would quietly return a PNG.
+function checkImageOptions({ format, quality }) {
+  if (format !== undefined && format !== "png" && format !== "jpeg") throw new Error(`Screenshot format is "png" or "jpeg", not ${JSON.stringify(format)}`);
+  if (quality !== undefined && !(typeof quality === "number" && quality >= 0 && quality <= 100)) throw new Error(`Screenshot quality is a number from 0 to 100, not ${JSON.stringify(quality)}`);
+}
+
 function describeQuery(query) {
   const show = (v) => (Object.prototype.toString.call(v) === "[object RegExp]" ? String(v) : JSON.stringify(v));
   if (typeof query !== "object" || query === null || Object.prototype.toString.call(query) === "[object RegExp]") return show(query);
@@ -1709,24 +1719,10 @@ function checkQueryKeys(q) {
   const hint = (k) => {
     if (QUERY_OPTIONS.includes(k)) return ` (${k} is an option: pass it in the second argument)`;
     if (QUERY_ALIASES[k]) return k === "enabled" ? " (did you mean disabled: false?)" : ` (did you mean ${QUERY_ALIASES[k]}?)`;
-    // One edit per three letters, so short keys like "is" do not suggest "id".
-    const [word, dist] = QUERY_KEYS.map((w) => [w, editDistance(k.toLowerCase(), w)]).sort((a, b) => a[1] - b[1])[0];
-    return dist <= Math.min(2, Math.floor(Math.max(k.length, word.length) / 3)) ? ` (did you mean ${word}?)` : "";
+    const word = closest(k, QUERY_KEYS);
+    return word ? ` (did you mean ${word}?)` : "";
   };
   throw new Error(`Unknown query key${bad.length > 1 ? "s" : ""}: ${bad.map((k) => k + hint(k)).join(", ")}. A query takes ${QUERY_KEYS.join(", ")}`);
-}
-
-// Edits between two strings, a swap of neighbours counting as one.
-function editDistance(a, b) {
-  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
-  for (let j = 1; j <= b.length; j++) d[0][j] = j;
-  for (let i = 1; i <= a.length; i++) {
-    for (let j = 1; j <= b.length; j++) {
-      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
-    }
-  }
-  return d[a.length][b.length];
 }
 
 // A find() query as a predicate over nodes() records. Scripts run in their

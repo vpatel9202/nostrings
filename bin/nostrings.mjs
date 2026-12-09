@@ -2,7 +2,7 @@
 // nostrings command line: MCP server, CLI sessions, setup, and approvals.
 import fs from "node:fs";
 import { parseArgs } from "node:util";
-import { loadConfig, parseTimeoutMs, paths, readUserConfig, VERSION, writeUserConfig } from "../src/config.mjs";
+import { loadConfig, parseTimeoutMs, paths, readUserConfig, unknownConfigKeys, VERSION, writeUserConfig } from "../src/config.mjs";
 
 const USAGE = `nostrings ${VERSION} — scriptable computer use for coding agents
 
@@ -104,6 +104,8 @@ async function doctor(flags) {
   try {
     config = loadConfig();
     check(true, `Config ${fs.existsSync(paths.config) ? paths.config : "(defaults)"}, approval: ${config.approval}`);
+    const unknown = unknownConfigKeys();
+    if (unknown.length) add("warn", `Config has unknown settings, ignored: ${unknown.join(", ")}`, "Fix or remove them; docs/cli.md lists every setting");
   } catch (error) {
     check(false, "Config", error.message);
   }
@@ -512,9 +514,13 @@ async function main() {
       }
       return;
     }
-    case "config":
-      process.stdout.write(`${JSON.stringify(loadConfig(), null, 2)}\n`);
+    case "config": {
+      const config = loadConfig();
+      process.stdout.write(`${JSON.stringify(config, null, 2)}\n`);
+      const unknown = unknownConfigKeys();
+      if (unknown.length) process.stderr.write(`Warning: unknown settings in ${paths.config}, ignored: ${unknown.join(", ")}\n`);
       return;
+    }
     case "log": {
       const n = flags.n === undefined ? 20 : /^\d+$/.test(flags.n) ? Number(flags.n) : die("-n must be a whole number");
       const lines = n && fs.existsSync(paths.log) ? fs.readFileSync(paths.log, "utf8").trim().split("\n").slice(-n) : [];

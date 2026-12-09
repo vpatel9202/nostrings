@@ -22,7 +22,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import { createBackend, createDeviceBackend } from "./backends/index.mjs";
-import { loadConfig, paths } from "./config.mjs";
+import { loadConfig, paths, unknownConfigKeys } from "./config.mjs";
 import { listScripts, readScript, saveScript, scriptsDir, SCRIPT_NAME } from "./scripts.mjs";
 import { LOG_LIMIT, scriptLogData } from "./api.mjs";
 import { promptOpen } from "./approval.mjs";
@@ -173,6 +173,7 @@ export class Broker {
   #devices = new Map();
   #createDevice;
   #cell = null; // {id, title, stopped, images, notes, done}
+  #configWarning = null; // the unknown-keys warning last shown, shown again only if it changes
   #nextCell = 1;
   #chain = Promise.resolve();
   #closed = false;
@@ -248,6 +249,12 @@ export class Broker {
     } catch (error) {
       return { ok: false, content: [{ type: "text", text: error.message }] };
     }
+    let warning = null;
+    try {
+      const unknown = unknownConfigKeys();
+      warning = unknown.length ? `nostrings warning: ${paths.config} has unknown setting${unknown.length > 1 ? "s" : ""}, ignored: ${unknown.join(", ")}.` : null;
+    } catch {}
+    const showWarning = warning !== this.#configWarning ? warning : null;
     const id = this.#nextCell++;
     let resolveDone;
     const done = new Promise((resolve) => (resolveDone = resolve));
@@ -261,6 +268,8 @@ export class Broker {
     this.#cell = null;
     if (reply.raw) return reply.raw;
     const content = this.#finish(reply.content, cell);
+    this.#configWarning = warning;
+    if (showWarning) content.unshift({ type: "text", text: showWarning });
     if (cell.stopped) {
       // Whatever the runner says, a stopped call failed, and says why.
       const last = content.at(-1);

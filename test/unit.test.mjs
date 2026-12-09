@@ -1868,3 +1868,107 @@ test("a locked Mac: the helper's locked error reaches the script unchanged, not 
   locked = false;
   assert.match(await app.getAXState({ emit: false }), /Calculator/);
 });
+
+test("config: bad choices and types throw, naming the key and its allowed values", async () => {
+  const fsm = await import("node:fs");
+  const pathm = await import("node:path");
+  const { loadConfig, DEFAULTS } = await import("../src/config.mjs");
+  await withHome("nostrings-config-", async (home) => {
+    const write = (c) => fsm.writeFileSync(pathm.join(home, "config.json"), JSON.stringify(c));
+    write({});
+    assert.equal(loadConfig().ax.outlineAbove, 250);
+    assert.equal(DEFAULTS.ax.outlineAbove, 250);
+    write({ input: "foreground", screenshot: { format: "jpeg" }, androidScreen: "phone", androidSettleMs: 200 });
+    assert.equal(loadConfig().screenshot.format, "jpeg");
+    write({ input: "fg" });
+    assert.throws(() => loadConfig(), /input must be background or foreground \(got "fg"\)/);
+    write({ input: "Foreground" });
+    assert.throws(() => loadConfig(), /input must be background or foreground/);
+    write({ screenshot: { format: "jpg" } });
+    assert.throws(() => loadConfig(), /screenshot\.format must be png or jpeg \(got "jpg"\)/);
+    write({ androidScreen: "Phone" });
+    assert.throws(() => loadConfig(), /androidScreen must be hidden or phone/);
+    write({ approval: "allowall" });
+    assert.throws(() => loadConfig(), /approval must be ask, allowlist, or allow-all/);
+    write({ cursor: "false", allow: "Safari", screenshot: "jpeg" });
+    assert.throws(() => loadConfig(), (e) => /cursor must be a boolean/.test(e.message) && /allow must be a list/.test(e.message) && /screenshot must be an object/.test(e.message));
+    write({ ax: { maxNodes: "800" } });
+    assert.throws(() => loadConfig(), /ax\.maxNodes must be a number/);
+    write([]);
+    assert.throws(() => loadConfig(), /must hold a JSON object/);
+    write({});
+    process.env.NOSTRINGS_APPROVAL = "yes";
+    try {
+      assert.throws(() => loadConfig(), /NOSTRINGS_APPROVAL must be/);
+    } finally {
+      delete process.env.NOSTRINGS_APPROVAL;
+    }
+  });
+});
+
+test("config: unknown keys are listed with a did-you-mean hint, not errors", async () => {
+  const { unknownConfigKeys } = await import("../src/config.mjs");
+  assert.deepEqual(unknownConfigKeys({ approval: "ask", ax: { maxNodes: 9 } }), []);
+  assert.deepEqual(unknownConfigKeys({ androidScreen: "phone", androidSettleMs: 1 }), []);
+  assert.deepEqual(
+    unknownConfigKeys({ Input: "foreground", setleMs: 1, ax: { maxnodes: 9, outlineAbov: 1 }, screenshot: { fromat: "png" }, foo: 1, log: { txt: true } }),
+    ["Input (did you mean input?)", "setleMs (did you mean settleMs?)", "ax.maxnodes (did you mean ax.maxNodes?)", "ax.outlineAbov (did you mean ax.outlineAbove?)", "screenshot.fromat (did you mean screenshot.format?)", "foo", "log.txt (did you mean log.text?)"],
+  );
+});
+
+test("config: unknown keys warn once in a session result, in doctor and in nostrings config", async () => {
+  const fsm = await import("node:fs");
+  const pathm = await import("node:path");
+  const cp = await import("node:child_process");
+  await withHome("nostrings-config-warn-", async (home) => {
+    fsm.writeFileSync(pathm.join(home, "config.json"), JSON.stringify({ apporval: "ask" }));
+    const first = await brokerHarness();
+    const a = await first.finish();
+    assert.equal(a.ok, true);
+    assert.match(a.content[0].text, /unknown setting, ignored: apporval \(did you mean approval\?\)/);
+    const bin = pathm.join(pathm.dirname(new URL(import.meta.url).pathname), "..", "bin", "nostrings.mjs");
+    const r = cp.spawnSync(process.execPath, [bin, "config"], { encoding: "utf8", timeout: 60000, env: { ...process.env, NOSTRINGS_HOME: home } });
+    assert.equal(r.status, 0);
+    assert.equal(JSON.parse(r.stdout).ax.outlineAbove, 250);
+    assert.match(r.stderr, /unknown settings in .*config\.json, ignored: apporval \(did you mean approval\?\)/);
+    fsm.writeFileSync(pathm.join(home, "config.json"), JSON.stringify({ input: "fg" }));
+    const bad = cp.spawnSync(process.execPath, [bin, "config"], { encoding: "utf8", timeout: 60000, env: { ...process.env, NOSTRINGS_HOME: home } });
+    assert.notEqual(bad.status, 0);
+    assert.match(bad.stderr, /input must be background or foreground/);
+  });
+});
+
+test("a broker shows the unknown-keys warning once, and again only when it changes", async () => {
+  const fsm = await import("node:fs");
+  const pathm = await import("node:path");
+  const { EventEmitter } = await import("node:events");
+  const { Broker } = await import("../src/broker.mjs");
+  await withHome("nostrings-config-once-", async (home) => {
+    const sent = [];
+    const child = Object.assign(new EventEmitter(), { stdin: { write: (line) => sent.push(JSON.parse(line)) }, kill() {} });
+    const lines = new EventEmitter();
+    const broker = new Broker({ runner: { child, lines, isolation: { warnings: [] }, stderr: () => "" }, client: "unit", host: await fakeHost() });
+    const run = async () => {
+      const done = broker.eval("1");
+      await new Promise((r) => setTimeout(r, 0));
+      const msg = sent.filter((m) => m.op === "eval").at(-1);
+      lines.emit("message", { op: "done", id: msg.id, ok: true, content: [{ type: "text", text: "1" }] });
+      return (await done).content.map((c) => c.text).join("\n");
+    };
+    const file = pathm.join(home, "config.json");
+    fsm.writeFileSync(file, JSON.stringify({ cursr: false }));
+    assert.match(await run(), /cursr \(did you mean cursor\?\)/);
+    assert.doesNotMatch(await run(), /warning/);
+    fsm.writeFileSync(file, JSON.stringify({ cursr: false, settle: 1 }));
+    assert.match(await run(), /cursr .*, settle/);
+    fsm.writeFileSync(file, "{}");
+    assert.equal(await run(), "1");
+    broker.kill();
+  });
+});
+
+test("getScreenshot refuses a format or quality typo before calling the backend", async () => {
+  const { app } = fakeApp();
+  await assert.rejects(app.getScreenshot({ format: "jpg" }), /format is "png" or "jpeg", not "jpg"/);
+  await assert.rejects(app.getScreenshot({ quality: 150 }), /quality is a number from 0 to 100/);
+});

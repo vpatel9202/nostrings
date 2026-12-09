@@ -97,7 +97,9 @@ await calc.getAXState();
   Quoted text is a JSON string: a line break in a value shows as `\n`, and
   runs of spaces and tabs become one space. Indices are stable for the life of the session, so a diff means what it says.
 - `app.getScreenshot({window, format, quality, emit})` returns
-  `{width, height, mimeType, data}` and adds the image to the result. Over the
+  `{width, height, mimeType, data}` and adds the image to the result.
+  `format` is `"png"` or `"jpeg"` and `quality` 0 to 100; anything else
+  throws (default: the config's `screenshot` settings). Over the
   CLI the image is saved to a file and the path is printed. On macOS the image
   is the window's frame: the app's tooltips, popovers and menus over it show,
   but a part that hangs past the window's edge is cut off, and the app's other
