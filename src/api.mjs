@@ -3,7 +3,7 @@
 // Every action goes through ctx, which owns output, the abort flag, and the
 // audit log. Reads (getAXState, getScreenshot) emit into the result by
 // default; pass {emit: false} to only get the return value.
-import { diffTrees, formatTree, nodeRecord, outlineTree } from "./axformat.mjs";
+import { actionName, diffTrees, formatTree, nodeRecord, outlineTree } from "./axformat.mjs";
 import { center, toImage, toScreen, viewFor } from "./geometry.mjs";
 import { createHash } from "node:crypto";
 import { parseKeys } from "./keys.mjs";
@@ -44,6 +44,13 @@ function describeTarget(target) {
 
 // A window an agent means to work in: capturable and bigger than a tooltip,
 // a popover, or Finder's rename field editor.
+// A busy or hung app: Accessibility timed out (kAXErrorCannotComplete).
+export function notResponding(name) {
+  const error = new Error(`${name} isn't responding to Accessibility (busy or hung), so it can't be read or driven right now. Wait and try again; if it stays stuck, the app may need to be quit (app.quit()) and reopened.`);
+  error.code = "not_responding";
+  return error;
+}
+
 function isNormalWindow(w) {
   return w.windowId != null && !w.minimized && w.frame[2] >= 160 && w.frame[3] >= 100;
 }
@@ -249,6 +256,9 @@ export class App {
       if (result?.lateFocusRestored) this.#noteLateFocus(result.lateFocusRestored);
       return result;
     } catch (error) {
+      // A busy or hung app: say so by name, so it is not mistaken for a
+      // windowless app or one on another Space (ns-twb).
+      if (error.code === "not_responding") throw notResponding(this.name);
       // A hidden screen is the agent's own: the first read or action of a
       // handle opens the app there, rather than failing with not_visible.
       // An app that closed after that still fails, so the change is noticed.
@@ -1370,11 +1380,14 @@ export class App {
     return actions;
   }
 
+  // Matches the raw name ("AXIncrement"), the read's name ("increment"), or a
+  // custom action's title ("Archive" for macOS's "Name:Archive\nTarget:...").
   async performSecondaryAction(index, action) {
     const actions = await this.listActions(index);
-    const wanted = String(action).toLowerCase().replace(/\s+/g, "");
-    const match = actions.find((a) => a.toLowerCase().replace(/^ax/, "").replace(/\s+/g, "") === wanted.replace(/^ax/, ""));
-    if (!match) throw new Error(`Element ${index} has no action "${action}". It has: ${actions.join(", ") || "none"}`);
+    const key = (s) => String(s).toLowerCase().replace(/\s+/g, "").replace(/^ax/, "");
+    const wanted = key(action);
+    const match = actions.find((a) => key(a) === wanted) ?? actions.find((a) => key(actionName(a)) === wanted);
+    if (!match) throw new Error(`Element ${index} has no action "${action}". It has: ${actions.map((a) => JSON.stringify(actionName(a))).join(", ") || "none"}`);
     return this.#act("performAction", { target: `#${index}`, action: match }, () =>
       this.#call("performAction", { index, action: match, ...this.#guard() }).then((r) => { this.#axRoute(r); }),
     );

@@ -859,9 +859,18 @@ export async function runMacSmoke({ keep = false, foreground = true } = {}) {
     await check("SwiftUI slider", `await fx.performSecondaryAction((await sf({role: "slider"})).index, "Increment")`, "swiftui.slider", (e) => e.value === 4);
     await check("SwiftUI stepper", `await fx.performSecondaryAction((await sf({role: "stepper"})).index, "Increment")`, "swiftui.stepper", (e) => e.value === 2);
     await check("SwiftUI menu", `await fx.select((await sf({role: "menu button", label: "More Actions"})).index, "Archive")`, "swiftui.menu", (e) => e.item === "Archive");
+    await check("SwiftUI custom action: listed and run by name", `const rows = (await fx.nodes(SW)).filter((n) => n.actions.includes("Archive")); if (rows.length !== 3) throw new Error("expected Archive on 3 rows, got " + rows.length); await fx.performSecondaryAction(rows[2].index, "Archive")`, "swiftui.rowaction", (e) => e.item === "Cherry");
     await check("SwiftUI list row", `await fx.click((await sf({role: "text", value: "Banana"})).index)`, "swiftui.list", (e) => e.item === "Banana");
     await check("SwiftUI button", `await fx.click((await sf({role: "button", label: "Place Order"})).index)`, "swiftui.button", (e) => e.flavor === "Caramel" && e.name === "Zoë");
     await run(`await fx.window(SW.window).close()`);
+    // A busy app (main thread blocked for 10 s) is reported as not responding,
+    // quickly, and not as a window on another Space (ns-twb).
+    await check("hang the app for 10 s (menu)", `await fx.menu("Fixture > Hang for 10 Seconds")`, "hang");
+    const hung = await run(`await sleep(800); const t = Date.now(); let code = "read"; try { await fx.getAXState({emit: false}); } catch (e) { code = e.code; } code + " " + (Date.now() - t) + " ms"`);
+    const hungMs = Number(/(\d+) ms/.exec(hung.text)?.[1] ?? Infinity);
+    step("a hung app says so (not_responding), within 4 s", /not_responding/.test(hung.text) && hungMs < 4000, hung.text);
+    const recovered = await run(`await sleep(10000); (await fx.getAXState({emit: false})).length > 0`);
+    step("reads work again once the app answers", !recovered.isError && /true/.test(recovered.text), recovered.text);
     const frontAfter = frontmostApp();
     if (frontBefore) step("everything above stayed in the background", frontBefore === frontAfter, `${frontBefore} -> ${frontAfter}`);
 

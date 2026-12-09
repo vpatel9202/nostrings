@@ -93,8 +93,21 @@ const QUIET_ACTIONS = new Set([
   "AXScrollDownByPage",
 ]);
 
-function actionName(action) {
+// An action as agents see it. Standard actions ("AXShowMenu") read as
+// "show menu". macOS custom actions arrive as "Name:Archive\nTarget:0x0\n
+// Selector:(null)" and read as their title, "Archive"; Android custom actions
+// already arrive as their label. Custom titles keep their case.
+export function actionName(action) {
+  const custom = /^Name:([^\n]*)/.exec(action);
+  if (custom) return custom[1].trim();
+  if (!action.startsWith("AX")) return action.trim();
   return action.replace(/^AX/, "").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
+}
+
+// One name in a printed "actions:" list; a title with a comma is quoted.
+function actionLabel(action) {
+  const name = actionName(action);
+  return /[,"]/.test(name) ? JSON.stringify(name) : name;
 }
 
 // Ids that name nothing: macOS's auto-generated "_NS:123" ids. (The Android
@@ -115,7 +128,7 @@ export function nodeRecord(node, { toImage } = {}) {
   if (node.help) record.help = node.help;
   for (const flag of ["focused", "selected", "disabled", "edited"]) if (node[flag]) record[flag] = true;
   if (node.settable && /text|combo|slider|search/.test(role)) record.settable = true;
-  record.actions = (node.actions ?? []).filter((a) => !a.startsWith("Name:")).map(actionName);
+  record.actions = (node.actions ?? []).map(actionName).filter(Boolean);
   if (node.frame) record.frame = (toImage ? toImage(node.frame) : node.frame).map((v) => Math.round(v));
   return record;
 }
@@ -138,8 +151,8 @@ export function nodeLine(node, { toImage } = {}) {
   if (node.edited) flags.push("unsaved changes");
   if (node.settable && /text|combo|slider|search/.test(roleName(node))) flags.push("settable");
   if (flags.length) parts.push(`(${flags.join(", ")})`);
-  const extra = (node.actions ?? []).filter((a) => !QUIET_ACTIONS.has(a) && !a.startsWith("Name:"));
-  if (extra.length) parts.push(`actions: ${extra.map(actionName).join(", ")}`);
+  const extra = (node.actions ?? []).filter((a) => !QUIET_ACTIONS.has(a)).map(actionLabel).filter(Boolean);
+  if (extra.length) parts.push(`actions: ${extra.join(", ")}`);
   if (toImage && node.frame) {
     const [x, y, w, h] = toImage(node.frame).map((v) => Math.round(v));
     parts.push(`@${x},${y} ${w}x${h}`);

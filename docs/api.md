@@ -222,8 +222,18 @@ windows).
   first; `ctrl+a` moves to line start on macOS.
 - `app.focus(index)` gives an element keyboard focus.
 - `app.selectText(index, {start, length})` selects text in a field.
-- `app.listActions(index)` and `app.performSecondaryAction(index, name)`
-  run an accessibility action such as `"Show Menu"` or `"Increment"`.
+- `app.performSecondaryAction(index, name)` runs any accessibility action
+  the element offers: a standard one such as `"Show Menu"` or `"Increment"`,
+  or a custom action the app defines, such as `"Archive"` on a mail row.
+  Apps put custom actions (archive, flag, delete, reply) behind swipe gestures
+  and hover buttons that a screenshot never shows; reads list them by title
+  after `actions:` (`12 row "Lunch on Friday" actions: Archive, Flag`), and
+  `nodes()`/`find()` return them in `actions`. Names match without case or
+  spaces, so `"archive"`, `"show menu"` and `"AXShowMenu"` all work. On macOS
+  a custom action is the `Name:Archive\nTarget:...` string AppKit reports; on
+  Android it is the action's label.
+- `app.listActions(index)` returns the element's raw action names
+  (`"AXPress"`, `"Name:Archive\nTarget:0x0\nSelector:(null)"`).
 - `app.activate()` brings the app to the front (rarely needed).
 
 ## macOS: menus, windows, files, and the rest of the Mac
@@ -287,6 +297,11 @@ Everything here works on the background route unless it says foreground.
 - A window on a Space that is not showing (another desktop, or a full-screen
   window you switched away from) cannot be read; reads fail with
   `other_space`. `app.activate()` switches there, as a person would.
+- An app that is busy or hung (it doesn't answer Accessibility within 2 s)
+  fails reads, and actions that look up its window, with `not_responding`,
+  so it is not mistaken for a windowless app or one on another Space. Wait
+  and retry; quit it if it stays stuck. (`app.menu()` on a hung app still
+  fails with its own menu-bar error.)
 - SwiftUI controls (toggles, pickers, sliders, steppers, menus, lists) read
   and act like AppKit ones.
 - Chromium browsers and Electron apps (Chrome, VS Code, Slack...) build their

@@ -177,6 +177,7 @@ Replies carry `{message, code}`. Codes the macOS helper uses:
 | `background_unavailable` | The private functions background input needs are missing. |
 | `background_unconfirmed` | The window could not be made key in the background. |
 | `no_window` | No such window, or it is gone or not capturable. |
+| `not_responding` | The app did not answer Accessibility in time (busy or hung; `kAXErrorCannotComplete` on its windows after the full 2 s timeout). |
 | `no_frame` | The element has no on-screen frame. |
 | `stale_index` | The element index is not in the table; read the tree again. |
 | `action_failed` | An accessibility action or attribute write failed. |

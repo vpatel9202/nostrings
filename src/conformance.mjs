@@ -137,6 +137,11 @@ export async function runConformance(backend, { app, input = false, report = () 
       try {
         list = await backend.request("windows", { pid: need("pid") });
       } catch (error) {
+        // An app still starting may not answer yet: poll again.
+        if (error.code === "not_responding") {
+          await new Promise((r) => setTimeout(r, 500));
+          continue;
+        }
         // not_visible is allowed (Android): a script then calls activate.
         if (error.code !== "not_visible" || activated) throw error;
         await backend.request("activate", { pid: need("pid") });
