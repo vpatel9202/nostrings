@@ -300,12 +300,52 @@ function codexPluginConfig() {
   return JSON.parse(fs.readFileSync(file, "utf8")).mcpServers.cua_repl;
 }
 
+// The ChatGPT app rewrites the plugin's .mcp.json from the user's Codex
+// settings. With Codex's computer-use plugins turned off it writes an empty
+// surface list and no computer-use instructions, so the server describes only
+// browser control and the model never hears about the `cua` API (bead ns-4f0).
+// The bench measures computer use as shipped with it turned on, so it sets the
+// two values the app writes in that case and leaves the rest as configured.
+export const CODEX_CU_INSTRUCTIONS = "Control desktop apps on macOS through Computer Use.";
+
+export function codexComputerUseEnv(env = {}) {
+  const surfaces = String(env.CUA_REPL_ENABLED_SURFACES ?? "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (!surfaces.includes("computer")) surfaces.push("computer");
+  return {
+    ...env,
+    CUA_REPL_ENABLED_SURFACES: surfaces.join(","),
+    NODE_REPL_INSTRUCTIONS_USE_CASE_COMPUTER_USE: env.NODE_REPL_INSTRUCTIONS_USE_CASE_COMPUTER_USE || CODEX_CU_INSTRUCTIONS,
+  };
+}
+
+// A run where the model is told only about browser control measures a
+// different product, so refuse it as an infrastructure failure instead. The
+// check looks for the `cua` API itself (as in `cua.getApp`), never for the
+// instructions string the harness supplied above.
+export function assertCodexComputerUse(setup) {
+  const js = setup.tools.find((t) => t.name === "js");
+  const text = `${setup.instructions.replaceAll(CODEX_CU_INSTRUCTIONS, "")}\n${js?.description ?? ""}`;
+  if (!/\bcua\.[A-Za-z_]/.test(text)) {
+    throw new Error(
+      "cua_repl does not describe the cua computer-use API to the model (its instructions and js tool mention only other surfaces). " +
+        "Turn on Codex's computer-use plugins, relaunch the ChatGPT app, and check the plugin's .mcp.json; see bench/README.md.",
+    );
+  }
+  return setup;
+}
+
 async function codexSetup() {
   const config = codexPluginConfig();
+  const env = codexComputerUseEnv(config.env);
+  const changed = Object.keys(env).filter((k) => env[k] !== config.env?.[k]);
+  if (changed.length) console.warn(`codex-cu: the plugin config has Codex computer use off; the bench set ${changed.join(", ")}`);
   const session = `bench-${process.pid}-${Date.now()}`;
   let turn = 0;
-  return mcpSetup("codex-cu", config.command, config.args, {
-    env: config.env,
+  const setup = await mcpSetup("codex-cu", config.command, config.args, {
+    env,
     capabilities: { elicitation: { form: {} } },
     async onRequest(method, params) {
       if (method !== "elicitation/create") throw new Error(`${method} is not supported`);
@@ -316,6 +356,12 @@ async function codexSetup() {
     // Codex enables js and js_reset for the model; turn_ended is its hook.
     withhold: ["turn_ended", "js_add_node_module_dir"],
   });
+  try {
+    return assertCodexComputerUse(setup);
+  } catch (error) {
+    setup.close();
+    throw error;
+  }
 }
 
 // agent-desktop is a CLI that agents run from a shell after loading its
