@@ -484,6 +484,31 @@ Every action is appended to `~/.nostrings/actions.log` when it ends, with the
 route it took or the error code it failed with (typed text is logged as a
 length only).
 
+### Several sessions, one app
+
+Several sessions (two agents, or named CLI sessions) can run at once, but
+only one acts in a given app at a time. A session's first action in an app
+(a click, key, typed text, `activate`, a menu press) takes a lease on it,
+and each later action renews it. Another session's action in that app then
+fails with `app_in_use` before anything is sent; the message names the
+holding session (its client name and process) and how many seconds remain.
+Retrying is `safe`, and the refusal is in `actions.log`. Reads
+(`getAXState`, `find`, screenshots, OCR) never take or check a lease, so a
+second session can still watch, and neither does `ui.getApp` launching an
+app without bringing it forward. An action that was refused or denied
+gives back a lease it had just taken; a long action renews it when it ends.
+
+The lease ends `leaseSeconds` (default 60) after the holder's last action,
+at once when its session ends or resets (`js_reset`, `nostrings reset`,
+the MCP client quitting), or when its process is gone. `"leaseSeconds": 0`
+turns leases off. Apps are keyed by bundle id on the Mac. On Android only
+apps on the phone's own screen are leased, by phone and package; a hidden
+screen is the session's own already, and `callAppFunction` does not touch
+the screen. System surfaces (the whole screen, the clipboard, global keys,
+dropped files) are not leased, and foreground input goes to whatever app
+is in front. Leases are files under `~/.nostrings/leases`.
+They keep well-behaved sessions apart; they are not a security boundary.
+
 ## Android
 
 Reads, screenshots, clicks, keys, typing, scrolling, swipes and long presses
@@ -537,7 +562,9 @@ await clock.getAXState();
   same time, each with its own hidden screens and element indices. One app
   can be open in only one session at a time, on a hidden screen or the
   phone's (opening it on the phone's screen would pull the other session's
-  copy over); a second fails with `open_in_other_session`. A session that
+  copy over); a second fails with `open_in_other_session`. On the phone's
+  own screen, an app is held by one session at a time the same way as on
+  the Mac (`app_in_use`, see "Several sessions, one app"). A session that
   switches its own handle to `{foreground: true}` brings its hidden copy to
   the phone's screen. Ending a session closes its hidden screens.
 - If an app on a hidden screen moves itself to the phone's own screen (some
@@ -695,6 +722,7 @@ after a failed multi-step call, read before repeating it.
 | `unsupported` | `no` | This device can't do this. Take another route. |
 | `hidden_unavailable` | `no` | Hidden screens need Android 14 or later. Use {foreground: true}. |
 | `not_visible` | `safe` | The app or element is not on screen (starting, closed, or scrolled away). Wait, app.activate() or scroll, then retry. |
+| `app_in_use` | `safe` | Another nostrings session is acting in this app; nothing was sent. Retry after the seconds in the message, or work in another app. |
 | `busy` | `safe` | An approval dialog is open or too many requests are queued. Retry once it clears. |
 | `activate_failed` | `safe` | Bringing an app forward twice does no harm. If it keeps failing, a modal dialog or another Space may be in the way. |
 | `background_unavailable` | `safe` | nostrings falls back to foreground input by itself. |

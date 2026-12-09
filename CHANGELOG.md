@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Sessions no longer interleave in one app. A session's first action in an
+  app takes a lease on it (bundle id on the Mac; phone and package for
+  apps on an Android phone's own screen), renewed by each action; another
+  session's action there fails with `app_in_use` (retry: `safe`) naming
+  the holder and the seconds left, before anything is sent, and logs the
+  refusal. Reads, and `ui.getApp` launching an app in the background, are
+  never blocked. The lease ends `leaseSeconds` (default 60, a whole
+  number; `0` turns it off) after the last action, when the session resets
+  or ends, or when its process exits. Leases are files under
+  `~/.nostrings/leases`. Unit-tested across two brokers with fake
+  backends; not yet run with two agents on a Mac or phone.
+
 - Run traces: with `"trace": {"enabled": true}` in the config or
   `NOSTRINGS_TRACE=1`, each session writes `~/.nostrings/traces/<start>/`
   with `trace.jsonl` (each call's code; every request with params, timing,

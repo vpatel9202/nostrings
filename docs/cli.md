@@ -105,7 +105,7 @@ merged key by key; arrays and scalars replace the default.
 
 A value of the wrong type (`"cursor": "false"`), a negative number, a
 number out of range (`timeoutMs` 1 to 2147483647, `screenshot.quality` 0 to
-100), an app list with a non-string entry, or a word setting outside its
+100, `leaseSeconds` 0 to 86400), an app list with a non-string entry, or a word setting outside its
 choices (`"input": "fg"`, `"screenshot": {"format": "jpg"}`), is an
 error: every script, `nostrings config` and `doctor` fail with a message
 naming the key and what it takes. An unknown key, such as a typo
@@ -140,6 +140,7 @@ setting from another nostrings version does not stop every session.
 | `trace.keep` | `20` | Trace folders to keep; the oldest are deleted when a new one starts, except those of sessions still running. `0` keeps all. |
 | `daemon.idleMinutes` | `60` | The CLI daemon exits after this long without requests. `0` never exits. |
 | `timeoutMs` | `120000` | Default script time limit for `js` and `run`. |
+| `leaseSeconds` | `60` | Whole seconds, 0 to 86400. An action in an app holds it for the session until this many seconds after its last action; another session's actions there fail with `app_in_use`. `0` turns this off. See "Several sessions, one app" in `api.md`. |
 | `isolation` | `"strict"` | `strict`: on macOS, scripts run only inside the Seatbelt sandbox; if it cannot apply (for example inside another sandbox), they do not run. `best-effort`: run with whatever isolation this host allows and warn. Linux is always best effort. See `SECURITY.md`. |
 | `settleMs` | `80` | Pause after each action, in milliseconds. |
 | `effectCheck` | `true` | After a click, `typeText` or `setValue`, read the window again silently and print one line if it reads the same as at the last read. `false` skips that read. See "No-effect notice" in `api.md`. |
