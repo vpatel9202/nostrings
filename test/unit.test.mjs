@@ -1679,3 +1679,31 @@ test("Android AppFunctions: approval comes before adb runs anything", async () =
     fsm.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("a hung app reads as not_responding, not as on another Space (ns-twb)", async () => {
+  const { createApi } = await import("../src/api.mjs");
+  const asked = [];
+  let hung = true;
+  const backend = {
+    platform: "macos",
+    async request(method) {
+      asked.push(method);
+      if (method === "resolveApp") return { name: "TextEdit", bundleId: "com.apple.TextEdit", pid: 7, running: true };
+      if (method === "permissions") return { accessibility: true };
+      if (["windows", "otherSpaceWindows", "axTree"].includes(method) && hung) {
+        throw Object.assign(new Error("The app isn't responding to Accessibility (busy or hung)"), { code: "not_responding" });
+      }
+      if (method === "windows") return [{ index: 0, windowId: 9, title: "notes.txt", frame: [0, 0, 400, 300], scale: 1, focused: true, main: true }];
+      if (method === "axTree") return { window: { windowId: 9, title: "notes.txt" }, nodes: [{ i: 1, d: 0, role: "AXWindow", title: "notes.txt", frame: [0, 0, 400, 300] }] };
+      throw new Error(`unexpected ${method}`);
+    },
+  };
+  const config = { ax: { maxNodes: 800, maxDepth: 40, maxTextLength: 160 }, screenshot: {} };
+  const ui = createApi({ backend, config, checkAbort() {}, log() {}, out: { text() {} } });
+  const app = await ui.getApp("TextEdit");
+  await assert.rejects(app.getAXState({ emit: false }), (e) => e.code === "not_responding" && /TextEdit isn't responding/.test(e.message) && !/Space/.test(e.message));
+  assert.ok(!asked.includes("otherSpaceWindows"), "no Space check once the app is known to be hung");
+  await assert.rejects(app.windows(), (e) => e.code === "not_responding");
+  hung = false;
+  assert.match(await app.getAXState({ emit: false }), /notes\.txt/);
+});

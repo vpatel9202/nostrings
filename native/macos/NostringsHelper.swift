@@ -394,12 +394,33 @@ func axWindows(_ pid: Int) -> [AXUIElement] {
     return axAttr(app, kAXWindowsAttribute) ?? []
 }
 
-func windowsInfo(_ pid: Int) -> [[String: Any]] {
+// The app's windows, or not_responding when the app does not answer
+// Accessibility in time (busy or hung: kAXErrorCannotComplete after the full
+// timeout). Without this a hung app looks windowless, and its on-screen
+// windows, which Accessibility then does not list, looked like windows on
+// another Space (ns-twb). A quick cannotComplete (an app still launching, or
+// one with no Accessibility server) stays windowless, as before.
+func axWindowsChecked(_ pid: Int) throws -> [AXUIElement] {
+    _ = try runningApp(pid)
+    let app = AXUIElementCreateApplication(pid_t(pid))
+    AXUIElementSetMessagingTimeout(app, 2.0)
+    var value: CFTypeRef?
+    let started = Date()
+    let err = AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value)
+    if err == .cannotComplete && Date().timeIntervalSince(started) >= 1.5 {
+        throw HelperError("The app isn't responding to Accessibility (busy or hung)", code: "not_responding")
+    }
+    guard err == .success else { return [] }
+    return (value as? [AXUIElement]) ?? []
+}
+
+func windowsInfo(_ pid: Int) throws -> [[String: Any]] {
+    let windows = try axWindowsChecked(pid)
     let app = AXUIElementCreateApplication(pid_t(pid))
     let focused: AXUIElement? = axAttr(app, kAXFocusedWindowAttribute)
     let main: AXUIElement? = axAttr(app, kAXMainWindowAttribute)
     var out: [[String: Any]] = []
-    for (i, w) in axWindows(pid).enumerated() {
+    for (i, w) in windows.enumerated() {
         guard let frame = axFrame(w) else { continue }
         var info: [String: Any] = [
             "index": i,
@@ -420,8 +441,9 @@ func windowsInfo(_ pid: Int) -> [[String: Any]] {
 // Normal windows of the app that are not on screen and that Accessibility
 // does not list: on another Space, such as a full-screen window whose Space
 // is not showing.
-func otherSpaceWindows(_ pid: Int) -> [[String: Any]] {
-    let listed = Set(axWindows(pid).compactMap { cgWindowID(pid: pid, window: $0) })
+func otherSpaceWindows(_ pid: Int) throws -> [[String: Any]] {
+    let ax = try axWindowsChecked(pid)
+    let listed = Set(ax.compactMap { cgWindowID(pid: pid, window: $0) })
     return cgWindows(pid: pid).compactMap { w in
         guard let id = w[kCGWindowNumber as String] as? Int, !listed.contains(id),
               (w[kCGWindowIsOnscreen as String] as? Bool) != true,
@@ -435,7 +457,7 @@ func otherSpaceWindows(_ pid: Int) -> [[String: Any]] {
 
 // Picks the window an action should target: an explicit index, else focused, main, first.
 func targetWindow(_ pid: Int, _ params: [String: Any]) throws -> (AXUIElement, Int) {
-    let windows = axWindows(pid)
+    let windows = try axWindowsChecked(pid)
     if windows.isEmpty { throw HelperError("The app has no open windows", code: "no_window") }
     if let i = params.int("window") {
         guard i >= 0 && i < windows.count else { throw HelperError("No window \(i); the app has \(windows.count)", code: "no_window") }
@@ -467,7 +489,7 @@ func axTree(_ params: [String: Any]) throws -> [String: Any] {
     let maxText = params.int("maxText") ?? 160
     let includeMenus = params.bool("menus") ?? false
     enableWebAccessibility(pid)
-    let windowless = axWindows(pid).isEmpty
+    let windowless = try axWindowsChecked(pid).isEmpty
     let (window, windowIndex): (AXUIElement, Int) = windowless ? (AXUIElementCreateApplication(pid_t(pid)), -1) : try targetWindow(pid, params)
     let t = table(pid)
     var nodes: [[String: Any]] = []
@@ -2761,8 +2783,8 @@ func dispatch(_ connection: Connection, _ method: String, _ params: [String: Any
     case "launch": return try launch(params)
     case "activate": try activate(try params.requireInt("pid")); return [:]
     case "isActive": return ["active": try runningApp(try params.requireInt("pid")).isActive]
-    case "windows": return windowsInfo(try params.requireInt("pid"))
-    case "otherSpaceWindows": return otherSpaceWindows(try params.requireInt("pid"))
+    case "windows": return try windowsInfo(try params.requireInt("pid"))
+    case "otherSpaceWindows": return try otherSpaceWindows(try params.requireInt("pid"))
     case "axTree": return try axTree(params)
     case "menus": return try menuList(params)
     case "menuPress": return try guarded(params) { try menuPress(params) }
