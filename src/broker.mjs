@@ -58,9 +58,12 @@ export const SURFACES = {
 // sends {secret: name}; the broker puts the value in and the backend checks
 // where it lands (a password field of a listed app).
 const SECRET_METHODS = { host: new Set(["type", "insertText"]), device: new Set(["type"]) };
-// Shorter values would be scrubbed out of every reply (a 2-letter secret
-// matches half the words on screen) and are too short to be worth hiding.
-const MIN_SECRET_LENGTH = 4;
+// Shorter values would also be scrubbed out of every reply (a 2-letter
+// secret matches half the words on screen).
+// The scrubber is also an oracle: a script can type a guess into a field and
+// see whether it comes back scrubbed. Eight characters keeps that from
+// being a quick search; SECURITY.md says low-entropy secrets are not protected.
+const MIN_SECRET_LENGTH = 8;
 const MAX_SECRET_LENGTH = 4096;
 const SECURITY = "/usr/bin/security";
 
@@ -414,7 +417,7 @@ export class Broker {
       const out = {};
       for (const [k, v] of Object.entries(value)) {
         // Image bytes are base64; a secret could match by chance, and changing them breaks the image.
-        if (k === "data" && typeof value.mimeType === "string") out[k] = v;
+        if (k === "data" && /^image\//.test(String(value.mimeType))) out[k] = v;
         else out[k] = this.#scrub(v, depth + 1);
       }
       return out;
@@ -467,6 +470,8 @@ export class Broker {
     if (typeof value !== "string" || value.length < MIN_SECRET_LENGTH || value.length > MAX_SECRET_LENGTH) {
       throw coded(`Secret "${name}" must be ${MIN_SECRET_LENGTH} to ${MAX_SECRET_LENGTH} characters`, "bad_request");
     }
+    // Return and Tab would move focus out of the checked field mid-secret.
+    if (/[\u0000-\u001f\u007f]/.test(value)) throw coded(`Secret "${name}" has a line break, tab or other control character; it is typed only as one line`, "bad_request");
     return value;
   }
 

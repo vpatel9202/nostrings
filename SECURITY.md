@@ -136,16 +136,29 @@ value entering the agent's context. You name each secret in
   and that the focused element is a password field (`AXSecureTextField` on
   macOS, a password input on Android), whose value neither Accessibility nor
   a screenshot shows. On the foreground route the app must also be in front.
-  Otherwise nothing is typed (`not_secure_field`, `denied`). `"anyField":
+  Otherwise nothing is typed (`not_secure_field`, `denied`). On macOS the
+  keys are posted to that app's process even when it is in front, so a
+  panel that takes keys without becoming the front app (Spotlight) does not
+  get them. On Android the secret replaces the field's text. `"anyField":
   true` drops the password-field check for a secret that goes into a normal
   field (an API token box); the value is then visible in screenshots of
   that field.
 - **Scrubbed from replies.** Once a session has read a secret, every reply
   to the script has that value replaced by `[secret <name>]`: tree values,
   `text()`, OCR results, clipboard reads, error messages and action log
-  lines. Screenshots are pictures and are not changed. Values must be 4 to
-  4096 characters. A value cut short in a read (reads keep 160 characters)
-  is not recognized.
+  lines. Screenshots are pictures and are not changed. Only the exact value
+  is replaced: part of it (a read cut at 160 characters, a field after one
+  BackSpace, a selection) is not recognized. Values must be 8 to 4096
+  characters with no line breaks or tabs.
+- **Low-entropy secrets are not protected.** The scrubbing is itself a
+  test: a script can type a guess into a field, read it back and see
+  whether it comes back as `[secret <name>]`. A long random token is safe
+  from that; a PIN or a dictionary word is not. Typing time also shows the
+  value's length.
+- **A listed browser means any site.** A secret listed for Safari or Chrome
+  can be typed into a password field on any page the agent opens there,
+  including one an attacker controls. List a browser only for secrets you
+  would type into it on any site, or use a dedicated app.
 - **What it does not stop.** An agent with a shell can read your config,
   environment and Keychain items itself (`security find-generic-password`),
   and anything running as you can too. `typeSecret` keeps a secret out of
@@ -153,6 +166,9 @@ value entering the agent's context. You name each secret in
   process that goes looking for it. An approved app that receives a secret
   can do whatever it does with it, so list only the apps that should get
   it.
+- **Tested so far:** unit tests of the host side on Linux; the Swift and
+  Java checks compile in CI. The `smoke --macos` checks for this and an
+  Android run have not been done yet.
 
 ## What does not
 

@@ -2057,13 +2057,15 @@ test("typeSecret: the value goes from broker to backend only; runner, replies an
 
 test("typeSecret: refuses unknown names, unlisted apps, other methods, short or unset values; strips runner-set checks", async () => {
   process.env.NS_UNIT_SECRET = "long-enough";
-  process.env.NS_UNIT_SHORT = "abc";
+  process.env.NS_UNIT_SHORT = "abcdefg";
+  process.env.NS_UNIT_MULTI = "first-line\nsecond";
   try {
     await withSecretsConfig(
       {
         gh: { env: "NS_UNIT_SECRET", apps: ["dev.nostrings.fake"], anyField: true },
         short: { env: "NS_UNIT_SHORT", apps: ["dev.nostrings.fake"] },
         unset: { env: "NS_UNIT_NOT_SET", apps: ["dev.nostrings.fake"] },
+        multiline: { env: "NS_UNIT_MULTI", apps: ["dev.nostrings.fake"] },
         kc: { keychain: { service: "svc", account: "me" }, apps: ["dev.nostrings.fake"] },
       },
       async () => {
@@ -2074,15 +2076,16 @@ test("typeSecret: refuses unknown names, unlisted apps, other methods, short or 
         });
         const unknown = await h.call("host", "type", { pid: 4242, secret: "nope" });
         assert.equal(unknown.error.code, "not_found");
-        assert.match(unknown.error.message, /it has: gh, short, unset, kc/);
+        assert.match(unknown.error.message, /it has: gh, short, unset, multiline, kc/);
         const other = await h.call("host", "type", { pid: 77, secret: "gh" });
         assert.equal(other.error.code, "denied");
         for (const method of ["click", "systemKeys", "setValue", "pasteStash"]) {
           const r = await h.call("host", method, { pid: 4242, secret: "gh", x: 1, y: 1 });
           assert.match(r.error?.message ?? "", /only be typed with app.typeSecret/, method);
         }
-        assert.match((await h.call("host", "type", { pid: 4242, secret: "short" })).error.message, /4 to 4096/);
+        assert.match((await h.call("host", "type", { pid: 4242, secret: "short" })).error.message, /8 to 4096/);
         assert.match((await h.call("host", "type", { pid: 4242, secret: "unset" })).error.message, /NS_UNIT_NOT_SET is not set/);
+        assert.match((await h.call("host", "type", { pid: 4242, secret: "multiline" })).error.message, /control character/);
         const kc = await h.call("host", "type", { pid: 4242, secret: "kc" });
         if (process.platform === "darwin") {
           assert.equal(kc.error, undefined);
@@ -2105,6 +2108,7 @@ test("typeSecret: refuses unknown names, unlisted apps, other methods, short or 
   } finally {
     delete process.env.NS_UNIT_SECRET;
     delete process.env.NS_UNIT_SHORT;
+    delete process.env.NS_UNIT_MULTI;
   }
 });
 

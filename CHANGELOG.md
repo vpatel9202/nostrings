@@ -9,7 +9,9 @@
   value and Nostrings Helper (or the Android server) types it only into a
   password field of a listed app, checked right before typing, unless the
   entry sets `"anyField": true`. Every reply, error and action log line has
-  the value replaced by `[secret <name>]`. See SECURITY.md#secrets. The
+  the value replaced by `[secret <name>]`. Values must be 8+ characters on
+  one line; low-entropy secrets and listed browsers have limits described
+  in SECURITY.md#secrets. The
   helper changed: run `nostrings setup`. Unit-tested and type-checked in CI;
   the new `smoke --macos` checks have not yet run on a Mac, and the Android
   path is not yet run on a device.

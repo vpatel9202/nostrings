@@ -226,7 +226,7 @@ windows).
   password field first. By default it goes only into a password field (Mac
   `AXSecureTextField`, Android password input) of an app listed for that
   secret; anything else fails with `not_secure_field` or `denied` and types
-  nothing. The value is replaced by `[secret <name>]` in every read, OCR
+  nothing. On Android it replaces the field's text. The value is replaced by `[secret <name>]` in every read, OCR
   result, error and log line. If no secret fits, ask the user to add one
   (see SECURITY.md#secrets); do not ask them to paste the password to you.
   `{exact: true}` (macOS) inserts through accessibility as `typeText` does;

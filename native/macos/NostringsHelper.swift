@@ -686,6 +686,10 @@ func post(_ event: CGEvent?) {
 // Keyboard events go to the target app's process when it is in the
 // background, so typing does not depend on (or steal) the user's focus.
 var keyTargetPid: pid_t?
+// A secret's keys go to its app's process even when that app is in front,
+// never to the system: a panel that takes keys without becoming the front
+// app (Spotlight, the emoji picker) must not receive them.
+var secretKeysToPid = false
 
 func postKey(_ event: CGEvent?) {
     guard let e = event else { return }
@@ -693,6 +697,8 @@ func postKey(_ event: CGEvent?) {
     e.setIntegerValueField(.eventSourceUserData, value: syntheticMarker)
     if let route = backgroundRoute {
         route.postKey(e)
+    } else if secretKeysToPid, let pid = keyTargetPid {
+        e.postToPid(pid)
     } else if let pid = keyTargetPid, let app = NSRunningApplication(processIdentifier: pid), !app.isActive {
         e.postToPid(pid)
     } else {
@@ -711,7 +717,7 @@ func postsToHID() -> Bool {
 
 func withKeyTarget<T>(_ params: [String: Any], _ body: () throws -> T) rethrows -> T {
     keyTargetPid = params.int("pid").map { pid_t($0) }
-    defer { keyTargetPid = nil }
+    defer { keyTargetPid = nil; secretKeysToPid = false }
     return try body()
 }
 
@@ -884,7 +890,11 @@ func typeText(_ params: [String: Any]) throws -> [String: Any] {
 // an app on that list, into a password field (whose value Accessibility and
 // screenshots do not show), or nothing is typed.
 func checkSecretTarget(_ params: [String: Any]) throws {
-    guard let apps = params["secretApps"] as? [String] else { return }
+    guard params["secret"] != nil || params["secretApps"] != nil else { return }
+    // Fail closed: a secret without a well-formed app list is not typed.
+    guard let apps = params["secretApps"] as? [String], !apps.isEmpty else {
+        throw HelperError("A secret came without its app list. Nothing was typed.", code: "bad_request")
+    }
     let pid = pid_t(try params.requireInt("pid"))
     let bundle = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? ""
     if !apps.contains(where: { $0.caseInsensitiveCompare(bundle) == .orderedSame }) {
@@ -894,12 +904,14 @@ func checkSecretTarget(_ params: [String: Any]) throws {
     if params.string("mode") != "background" && NSWorkspace.shared.frontmostApplication?.processIdentifier != pid {
         throw HelperError("\(bundle) is not in front, so the keys could reach another app. Nothing was typed.", code: "not_secure_field")
     }
-    if params.bool("anyField") == true { return }
-    let app = AXUIElementCreateApplication(pid)
-    guard let focused: AXUIElement = axAttr(app, kAXFocusedUIElementAttribute),
-          (axAttr(focused, kAXSubroleAttribute) as String?) == "AXSecureTextField" else {
-        throw HelperError("The focused element is not a password field; click the password field first. Nothing was typed.", code: "not_secure_field")
+    if params.bool("anyField") != true {
+        let app = AXUIElementCreateApplication(pid)
+        guard let focused: AXUIElement = axAttr(app, kAXFocusedUIElementAttribute),
+              (axAttr(focused, kAXSubroleAttribute) as String?) == "AXSecureTextField" else {
+            throw HelperError("The focused element is not a password field; click the password field first. Nothing was typed.", code: "not_secure_field")
+        }
     }
+    secretKeysToPid = true
 }
 
 // typeText(text, {exact: true}): inserts each run of text through

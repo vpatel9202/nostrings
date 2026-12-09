@@ -265,8 +265,8 @@ Passwords and tokens never have to pass through the model: name them once
 in the config (from an environment variable or the macOS Keychain, with the
 apps they may go to) and the agent types them with `app.typeSecret("github")`.
 The value goes only into a password field of a listed app and is scrubbed
-from every read, error, and log line
-([SECURITY.md](SECURITY.md#secrets)).
+from every read, error, and log line; limits (short secrets, browsers) and
+what has been tested are in [SECURITY.md](SECURITY.md#secrets).
 
 An approved app is approved for everything in it: allowing a browser lets the
 agent use every site you are signed in to. nostrings does not screen page
