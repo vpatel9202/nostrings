@@ -2551,6 +2551,15 @@ test("broker: a second session's actions in a held app fail with app_in_use; rea
     assert.equal((await two.call("device", "type", { pid: "com.example.app", text: "x" })).error.code, "app_in_use");
     assert.ok((await two.call("device", "click", { pid: "com.example.other", x: 1, y: 1 })).result);
     assert.equal(deviceCalls.filter((m) => m === "type").length, 0);
+    // A hidden screen is the session's own: not leased.
+    assert.ok((await two.call("device", "type", { pid: "com.example.app", screen: "hidden", text: "x" })).result);
+    // A launch to get a handle (no activate) is not acting; a refused action gives back a lease it took.
+    const launch = await two.call("host", "launch", { bundleId: "com.apple.Calculator" });
+    assert.notEqual(launch.error?.code, "app_in_use");
+    // The refusal is in the action log.
+    const fsm = await import("node:fs");
+    const pathm = await import("node:path");
+    assert.match(fsm.readFileSync(pathm.join(process.env.NOSTRINGS_HOME, "actions.log"), "utf8"), /"action":"type","error":"app_in_use","holder":"unit"/);
     // Ending the first session releases its leases at once.
     await one.finish();
     assert.ok((await two.call("host", "type", { pid: 501, text: "x" })).result);
@@ -2568,6 +2577,24 @@ test("config: leaseSeconds defaults to 60 and must be 0 to 86400", async () => {
     fsm.writeFileSync(pathm.join(home, "config.json"), JSON.stringify({ leaseSeconds: 0 }));
     assert.equal(loadConfig().leaseSeconds, 0);
     fsm.writeFileSync(pathm.join(home, "config.json"), JSON.stringify({ leaseSeconds: 100000 }));
-    assert.throws(() => loadConfig(), /leaseSeconds must be a number from 0 to 86400/);
+    assert.throws(() => loadConfig(), /leaseSeconds must be a whole number from 0 to 86400/);
+    fsm.writeFileSync(pathm.join(home, "config.json"), JSON.stringify({ leaseSeconds: 0.5 }));
+    assert.throws(() => loadConfig(), /leaseSeconds must be a whole number/);
+  });
+});
+
+test("broker: a lease taken for an action that was denied is given back", async () => {
+  await withHome("nostrings-lease-denied-", async () => {
+    const apps = () => [{ name: "Notes", bundleId: "com.apple.Notes", pid: 600, running: true }];
+    const denied = () => {
+      throw Object.assign(new Error("The user denied Notes"), { code: "denied" });
+    };
+    const one = await brokerHarness({ handlers: { listApps: apps, click: denied } });
+    const two = await brokerHarness({ handlers: { listApps: apps, click: () => ({ route: "fake" }) } });
+    assert.equal((await one.call("host", "click", { pid: 600, x: 1, y: 1 })).error.code, "denied");
+    assert.ok((await two.call("host", "click", { pid: 600, x: 1, y: 1 })).result, "the denied session holds nothing");
+    assert.equal((await one.call("host", "click", { pid: 600, x: 1, y: 1 })).error.code, "app_in_use");
+    await one.finish();
+    await two.finish();
   });
 });

@@ -293,6 +293,7 @@ export class AndroidBackend extends EventEmitter {
     this.approved = new Set(); // packages approved this session, and lock grants
     this.names = new Map(); // package -> label, for dialogs
     this.transport = null;
+    this.hardware = null;
     this.child = null;
     this.pending = new Map();
     this.nextId = 1;
@@ -318,7 +319,9 @@ export class AndroidBackend extends EventEmitter {
     }
     const transport = await resolveSerial(this.serial);
     this.transport = transport;
-    const socket = brokerSocket(await hardwareSerial(transport), serverBuild());
+    // One phone over USB and wireless debugging is one hardware serial.
+    this.hardware = await hardwareSerial(transport);
+    const socket = brokerSocket(this.hardware, serverBuild());
     // The phone's broker (android-broker.mjs) owns its one server; start it
     // if no session has.
     let conn = await openSocket(socket).catch(() => null);

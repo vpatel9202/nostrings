@@ -492,15 +492,21 @@ only one acts in a given app at a time. A session's first action in an app
 and each later action renews it. Another session's action in that app then
 fails with `app_in_use` before anything is sent; the message names the
 holding session (its client name and process) and how many seconds remain.
-Retrying is `safe`. Reads (`getAXState`, `find`, screenshots, OCR) never
-take or check a lease, so a second session can still watch.
+Retrying is `safe`, and the refusal is in `actions.log`. Reads
+(`getAXState`, `find`, screenshots, OCR) never take or check a lease, so a
+second session can still watch, and neither does `ui.getApp` launching an
+app without bringing it forward. An action that was refused or denied
+gives back a lease it had just taken; a long action renews it when it ends.
 
 The lease ends `leaseSeconds` (default 60) after the holder's last action,
 at once when its session ends or resets (`js_reset`, `nostrings reset`,
 the MCP client quitting), or when its process is gone. `"leaseSeconds": 0`
-turns leases off. Apps are keyed by bundle id on the Mac and by phone and
-package on Android; system surfaces (the whole screen, the clipboard,
-global keys) are not leased. Leases are files under `~/.nostrings/leases`.
+turns leases off. Apps are keyed by bundle id on the Mac. On Android only
+apps on the phone's own screen are leased, by phone and package; a hidden
+screen is the session's own already, and `callAppFunction` does not touch
+the screen. System surfaces (the whole screen, the clipboard, global keys,
+dropped files) are not leased, and foreground input goes to whatever app
+is in front. Leases are files under `~/.nostrings/leases`.
 They keep well-behaved sessions apart; they are not a security boundary.
 
 ## Android

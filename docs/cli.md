@@ -136,7 +136,7 @@ setting from another nostrings version does not stop every session.
 | `log.text` | `false` | Log typed text instead of only its length. |
 | `daemon.idleMinutes` | `60` | The CLI daemon exits after this long without requests. `0` never exits. |
 | `timeoutMs` | `120000` | Default script time limit for `js` and `run`. |
-| `leaseSeconds` | `60` | An action in an app holds it for the session until this many seconds after its last action; another session's actions there fail with `app_in_use`. `0` turns this off. 0 to 86400. See "Several sessions, one app" in `api.md`. |
+| `leaseSeconds` | `60` | Whole seconds, 0 to 86400. An action in an app holds it for the session until this many seconds after its last action; another session's actions there fail with `app_in_use`. `0` turns this off. See "Several sessions, one app" in `api.md`. |
 | `isolation` | `"strict"` | `strict`: on macOS, scripts run only inside the Seatbelt sandbox; if it cannot apply (for example inside another sandbox), they do not run. `best-effort`: run with whatever isolation this host allows and warn. Linux is always best effort. See `SECURITY.md`. |
 | `settleMs` | `80` | Pause after each action, in milliseconds. |
 | `effectCheck` | `true` | After a click, `typeText` or `setValue`, read the window again silently and print one line if it reads the same as at the last read. `false` skips that read. See "No-effect notice" in `api.md`. |

@@ -76,15 +76,16 @@ export class Leases {
 
   // Takes or renews the lease on `key` ("mac:com.apple.calculator") for
   // `seconds`, or throws app_in_use naming the session that holds it. `name`
-  // is how the error names the app. seconds 0 turns leases off.
-  acquire(key, { seconds = DEFAULT_LEASE_SECONDS, name = key } = {}) {
-    if (!(seconds > 0)) return;
+  // is how the error names the app. seconds 0 turns leases off. Returns
+  // true if this call took a lease the session did not hold.
+  acquire(key, { seconds = DEFAULT_LEASE_SECONDS, name = key, force = false } = {}) {
+    if (!(seconds > 0)) return false;
     const now = this.#now();
     const file = this.#file(key);
     const mine = this.#held.get(key);
     // A lease written moments ago is still ours unless someone took it over,
     // which they can only do once it has lapsed.
-    if (mine && now - mine.writtenAt < RENEW_EVERY_MS) return;
+    if (!force && mine && now - mine.writtenAt < Math.min(RENEW_EVERY_MS, seconds * 500)) return false;
     const current = this.#read(file);
     if (this.#live(current)) {
       this.#held.delete(key);
@@ -111,6 +112,21 @@ export class Leases {
     fs.writeFileSync(tmp, JSON.stringify(lease), { mode: 0o600 });
     fs.renameSync(tmp, file);
     this.#held.set(key, { file, writtenAt: now });
+    return current?.holder !== this.#id;
+  }
+
+  // Gives up one lease, if this session holds it.
+  release(key) {
+    const mine = this.#held.get(key);
+    if (!mine) return;
+    this.#held.delete(key);
+    if (this.#read(mine.file)?.holder === this.#id) {
+      try {
+        fs.unlinkSync(mine.file);
+      } catch {
+        // already gone
+      }
+    }
   }
 
   // The keys this session holds now.
@@ -120,16 +136,6 @@ export class Leases {
 
   // Gives up every lease this session holds (session reset, close, exit).
   releaseAll() {
-    for (const [key, { file }] of this.#held) {
-      const current = this.#read(file);
-      if (current?.holder === this.#id) {
-        try {
-          fs.unlinkSync(file);
-        } catch {
-          // already gone
-        }
-      }
-      this.#held.delete(key);
-    }
+    for (const key of [...this.#held.keys()]) this.release(key);
   }
 }
