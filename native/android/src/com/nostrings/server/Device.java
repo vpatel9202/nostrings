@@ -1246,7 +1246,10 @@ final class Device {
             }
         }
         if (input.typeKeys(text)) return Input.ok("keys");
-        throw new Server.Coded("bad_key", "This text has characters with no key on the virtual keyboard, and no focused field took it directly");
+        String why = field == null ? "no field on this screen has input focus"
+                : !field.isEditable() ? "the focused element is not an editable field"
+                : "the focused field did not take the text directly";
+        throw new Server.Coded("bad_key", "This text has characters with no key on the virtual keyboard, and " + why);
     }
 
     // ---- screenshots

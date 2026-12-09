@@ -196,6 +196,17 @@ JSON.stringify({ afterClick, afterDrag, before, afterScroll, route: te.lastRoute
 // run and removed after it unless `keep`. Failure details print only the
 // fixture's own labels and error codes, never other screen content.
 // Where two display-0 captures differ, as "in [x0,y0]-[x1,y1] (n px)".
+// For CI: when NOSTRINGS_SMOKE_DUMP names a folder, a failing check leaves
+// what it saw there (a tree, a raw screencap of an emulator's screen).
+function dump(name, data) {
+  const dir = process.env.NOSTRINGS_SMOKE_DUMP;
+  if (!dir) return;
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, `${process.pid}-${name}`), data);
+  } catch {}
+}
+
 function changedBox(a, b) {
   if (!a.body || !b.body || a.body.length !== b.body.length) return "";
   let x0 = Infinity, y0 = Infinity, x1 = -1, y1 = -1, n = 0;
@@ -249,7 +260,7 @@ export async function runAndroidSmoke({ serial, keep = false } = {}) {
       const crypto = await import("node:crypto");
       const body = raw.subarray(header + Math.floor(h * 0.08) * w * 4, header + Math.floor(h * 0.92) * w * 4);
       hash = crypto.createHash("sha1").update(body).digest("hex");
-      return { focus, hash, body, w, top: Math.floor(h * 0.08) };
+      return { focus, hash, body, w, top: Math.floor(h * 0.08), raw };
     } catch {}
     return { focus, hash };
   };
@@ -327,7 +338,7 @@ JSON.stringify({ got, back: Boolean(await fx.find({ role: "button", label: "Tap 
 
     const web = await run(`
 await fx.click((await fx.find({ role: "button", label: "Web screen" })).index);
-let heading, link, greet;
+let heading, link, greet, failedTree;
 try {
 await sleep(1000);
 heading = (await fx.find({ role: "heading" }))?.label;
@@ -341,13 +352,15 @@ await fx.click((await fx.find({ role: "button", label: "Greet" })).index);
 greet = await out();
 } catch (e) {
   greet = "error: " + e.message.split("\\n")[0];
+  failedTree = await tree().catch(() => null);
 } finally {
   // Back to the main screen even after a failure, so later steps still run.
   await fx.pressKey("Back");
   await sleep(400);
   if (/window "keyboard/.test(await tree())) await fx.pressKey("Back");
 }
-JSON.stringify({ heading, link, greet, back: Boolean(await fx.find({ role: "button", label: "Tap me" })) });`);
+JSON.stringify({ heading, link, greet, failedTree, back: Boolean(await fx.find({ role: "button", label: "Tap me" })) });`);
+    if (web.failedTree) dump("web-failure-tree.txt", web.failedTree);
     step("web content reads (heading, link)", web.heading === "Web fixture", web.error ?? `heading ${web.heading}`);
     step("web link, typing and button work", web.link === "link tapped" && web.greet === "hello nostrings é 😀 日本" && web.back === true, web.error ?? `${web.link} / ${web.greet} / back ${web.back}`);
 
@@ -405,6 +418,10 @@ JSON.stringify({ code });`);
       step("the phone's screen kept focus", after.focus === before.focus, `top focused display ${before.focus} -> ${after.focus}`);
       // An emulator's screen holds still; a phone's can change under the user.
       if (emulator) step("the phone's screen did not change", after.hash != null && after.hash === before.hash, `display 0 changed ${changedBox(before, after)}`);
+      if (after.hash !== before.hash && before.raw && after.raw) {
+        dump("display0-before.raw", before.raw);
+        dump("display0-after.raw", after.raw);
+      }
       else process.stdout.write(`info  the phone's screen ${after.hash === before.hash ? "did not change" : "changed (the user, a notification, or nostrings)"}\n`);
     }
 
