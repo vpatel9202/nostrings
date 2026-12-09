@@ -92,7 +92,7 @@ it changes what an agent can do, and cost.
 | 6 | Record a window to video or GIF during a script | P3 | mobile-mcp, ios-simulator-mcp, appium-mcp, native-devtools-mcp, cua |
 | 7 | Same-app leases across sessions (done: `app_in_use`, `leaseSeconds`; Mac check pending) | P3 | computer-use-mcp |
 | 8 | Android device tools: install, clear data, rotate, logs | P3 | mobile-mcp, appium-mcp |
-| 9 | Run trace: one file per run with cells, reads and screenshots | P3 | Midscene, Leap, cua, appium-mcp |
+| 9 | Run trace: one file per run with cells, reads and screenshots (done: `trace.enabled`, `nostrings trace`, Mac check pending) | P3 | Midscene, Leap, cua, appium-mcp |
 | 10 | Chromium/Electron DOM through DevTools | P3 | native-devtools-mcp, Windows-MCP, munim |
 | 11 | Linux backend | P3 | agent-desktop, cua, computer-use-linux, lcu |
 | 12 | Record a user demonstration into a saved script | P3 | Terminator |

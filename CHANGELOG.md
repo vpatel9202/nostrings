@@ -4,15 +4,27 @@
 
 - Sessions no longer interleave in one app. A session's first action in an
   app takes a lease on it (bundle id on the Mac; phone and package for
-  apps on an Android phone's own screen), renewed by each action; another session's action there fails
-  with `app_in_use` (retry: `safe`) naming the holder and the seconds left,
-  before anything is sent, and logs the refusal. Reads, and `ui.getApp`
-  launching an app in the background, are never blocked. The lease ends
-  `leaseSeconds` (default 60, a whole number; `0` turns it off) after the last action, when
-  the session resets or ends, or when its process exits. Leases are files
-  under `~/.nostrings/leases`. Unit-tested across two brokers with fake
+  apps on an Android phone's own screen), renewed by each action; another
+  session's action there fails with `app_in_use` (retry: `safe`) naming
+  the holder and the seconds left, before anything is sent, and logs the
+  refusal. Reads, and `ui.getApp` launching an app in the background, are
+  never blocked. The lease ends `leaseSeconds` (default 60, a whole
+  number; `0` turns it off) after the last action, when the session resets
+  or ends, or when its process exits. Leases are files under
+  `~/.nostrings/leases`. Unit-tested across two brokers with fake
   backends; not yet run with two agents on a Mac or phone.
 
+- Run traces: with `"trace": {"enabled": true}` in the config or
+  `NOSTRINGS_TRACE=1`, each session writes `~/.nostrings/traces/<start>/`
+  with `trace.jsonl` (each call's code; every request with params, timing,
+  route, a short result or its size, or the error; stops; and the text the
+  agent got) and the images it got. `nostrings trace` writes a static
+  `index.html` for the newest trace (or a named one); `--list` lists them.
+  `trace.keep` (default 20) deletes the oldest folders of finished
+  sessions; a trace stops at 256 MB. `typeSecret` values are scrubbed as in
+  replies. Off by default. Unit-tested on Linux with fake backends, plus an
+  end-to-end run through the real runner and the page rendered in
+  Chromium; not yet run with `smoke --macos` on a Mac.
 - Errors say whether a retry is safe. Every coded error now carries
   `e.retry` (`safe`, `check_first`, `fix_first` or `no`) and a one-line
   `e.hint`, and an uncaught one prints `[code] retry: ... hint` under its
