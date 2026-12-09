@@ -1487,6 +1487,12 @@ test("Android AppFunctions: payload numbers must still be finite", async () => {
   assert.throws(() => checkParams({ x: 1e9 }), { code: "bad_request" });
 });
 
+test("broker: a __proto__ key cannot smuggle params past the checks", async () => {
+  const { checkParams } = await import("../src/broker.mjs");
+  assert.throws(() => checkParams(JSON.parse('{"__proto__":{"timeout":9000000}}')), { code: "bad_request" });
+  assert.throws(() => checkParams(JSON.parse('{"params":{"__proto__":{"at":1}}}'), 0, Infinity), { code: "bad_request" });
+});
+
 test("JsonLines: messages, split chunks, invalid lines and the line cap", async () => {
   const { PassThrough } = await import("node:stream");
   const { JsonLines } = await import("../src/jsonlines.mjs");

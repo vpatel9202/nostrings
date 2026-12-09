@@ -478,7 +478,8 @@ await clock.getAXState();
   (`timeout` in milliseconds, default 30000, at most 300000; a call over
   120 s also needs a longer script time limit, `timeout_ms`).
   Numbers inside `params` may be any finite JSON number, including epoch
-  milliseconds; the app's schema decides their range. Payloads still have
+  milliseconds; the app's schema decides their range. Integers are exact
+  only up to 2^53, so send larger ids as strings. Payloads still have
   the broker's nesting and array-length limits.
   Listing asks once per session under the `ask` approval setting (key
   `android:appfunctions`; it shows which apps are installed); a call asks

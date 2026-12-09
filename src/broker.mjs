@@ -111,6 +111,8 @@ export function checkParams(params, depth = 0, maxNumber = MAX_NUMBER) {
   if (!isPlainObject(params)) return params;
   const out = {};
   for (const [key, value] of Object.entries(params)) {
+    // JSON.parse makes `__proto__` an own key; assigning it would set out's prototype.
+    if (key === "__proto__") throw coded("Refused: a param is named __proto__", "bad_request");
     let v = checkParams(value, depth + 1, maxNumber);
     if (depth === 0 && typeof v === "number" && Object.hasOwn(CLAMPS, key)) {
       if (v < 0) throw coded(`Refused: ${key} cannot be negative`, "bad_request");

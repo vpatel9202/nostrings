@@ -7,6 +7,8 @@
   payload nesting/array-length limits still apply (#63).
 - `phone.callAppFunction()` timeouts over 60000 ms are honored up to the
   documented 300000; the broker used to cut them to 60000 without saying so.
+- The broker refuses a request param named `__proto__`, which could set the
+  checked object's prototype and slip a value past the clamps.
 - Breaking: `phone.callAppFunction()` `timeout` is now in milliseconds like every
   other timeout (default 30000, at most 300000; it was seconds). A value that
   is not a positive number or is over the cap is refused with `bad_request`
