@@ -62,13 +62,17 @@ await calc.getAXState();
   DevTools window, one the user clicked) does not take over, and tooltips,
   popovers, and rename fields never do. Diffs compare against the last printed
   read of the same window; `{emit: false}` reads don't change that.
-  `maxNodes` (default 800) and `maxDepth` (default 40) bound the tree; a
-  truncated tree says so. A tree over 250 elements (`ax.outlineAbove` in the
+  `maxNodes` (default 800, `ax.maxNodes`) and `maxDepth` (default 40) bound
+  a printed read; a truncated read says so. The tree is walked depth first,
+  so in a very large window (a mail list, a long table) controls that come
+  after the list can be past the cut and missing from the print. A tree over 250 elements (`ax.outlineAbove` in the
   config) prints as an outline: elements outside the window are left out,
   then the tree is shown level by level up to 250 lines, and each shown
   line that hides more ends in `(+N inside)`. A note under the read says
-  what was left out. `find()` and `nodes()` still see every element;
-  `getAXState({full: true})` prints all of them.
+  what was left out. `find()`, `expect()`, `scrollTo()`, `text()` and
+  `nodes()` are not printed, so they read up to 10000 elements
+  (`ax.searchMaxNodes`) and see controls past a printed read's cut;
+  `getAXState({full: true})` prints all that the read took.
   `getAXState({root: index})` prints only the element `index` and what is
   under it, with the same outline limit and diffing: copy the index from a
   folded `(+N inside)` line. Each root keeps its own diff baseline, so a
@@ -99,7 +103,10 @@ await calc.getAXState();
   placeholder, focused, selected, disabled, settable, actions, depth,
   frame}`, with `frame` as `[x, y, w, h]` in image pixels. Use it to act in
   the same call: `await app.click((await app.find({role: "button", label:
-  "Save"})).index)`.
+  "Save"})).index)`. It reads up to `ax.maxNodes` first, and only when that
+  read was cut and has no match does it read again up to `ax.searchMaxNodes`
+  (10000), so a lookup in a small window costs one read. `{maxNodes}` sets
+  one limit and skips the second read.
 - `app.expect(query, {timeout, gone, message})` checks a step inside a
   script: it waits up to `timeout` ms (default 3000) for an element matching
   `query` (or, with `{gone: true}`, for none) and returns it. If the check
@@ -113,7 +120,8 @@ await calc.getAXState();
   Android each step is about a page, elsewhere `dy` lines (default 5). A
   negative `dy` scrolls back. Labels match as substrings, so use a RegExp
   such as `/^Row 3$/` for an exact label.
-- `app.nodes(options)` returns every element in that form, and
+- `app.nodes(options)` returns every element in that form (up to
+  `ax.searchMaxNodes`, or `{maxNodes}`), and
   `app.text(index)` the full text of one; reads cut text at 160 characters.
   Neither prints nor changes what the next read diffs against.
 - `app.ocr({window, languages, emit})` reads text from the window's

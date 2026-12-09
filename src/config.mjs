@@ -53,7 +53,7 @@ export const DEFAULTS = {
   // Pause after each action so the app can update before the next one.
   settleMs: 80,
   screenshot: { maxLongSide: 1568, maxPixels: 1_150_000, format: "png", quality: 80 },
-  ax: { maxNodes: 800, maxDepth: 40, maxTextLength: 160 },
+  ax: { maxNodes: 800, searchMaxNodes: 10_000, maxDepth: 40, maxTextLength: 160 },
   log: { enabled: true, text: false },
   daemon: { idleMinutes: 60 },
   timeoutMs: 120_000,

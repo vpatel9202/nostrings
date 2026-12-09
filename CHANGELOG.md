@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- `find()`, `expect()`, `scrollTo()`, `text()` and `nodes()` reach controls
+  past the 800-element cut of a printed read. The tree is walked depth first,
+  so in a large window (a long list or table) a button after the list was cut
+  off and `find()` returned `null` for a control on screen. A lookup now reads
+  again up to 10000 elements (`ax.searchMaxNodes`) when the first read was cut
+  and has no match; printed reads keep the 800 cap and their note now says
+  that `find()` reads further (#71).
 - The `js` MCP tool text names `app.select()`, `app.contextMenu()` and
   `app.menu()`, so agents pick pop-up items in one step instead of a click,
   a read and a second click (#68).
