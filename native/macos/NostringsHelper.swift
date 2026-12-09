@@ -711,6 +711,7 @@ let modifierKeyCodes: [String: CGKeyCode] = ["ctrl": 59, "shift": 56, "alt": 58,
 // Whether postKey sends to the system (the foreground route) rather than to a process.
 func postsToHID() -> Bool {
     if backgroundRoute != nil { return false }
+    if secretKeysToPid && keyTargetPid != nil { return false }
     if let pid = keyTargetPid, let app = NSRunningApplication(processIdentifier: pid), !app.isActive { return false }
     return true
 }

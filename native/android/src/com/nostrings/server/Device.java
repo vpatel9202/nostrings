@@ -1218,7 +1218,15 @@ final class Device {
         checkSecretField(field, apps, anyField);
         Bundle args = new Bundle();
         args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text);
-        if (field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return Input.ok("set-text");
+        if (field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) {
+            // Web nodes can say yes and keep nothing; a password field's text
+            // is masked, so check only that it now holds something.
+            sleep(60);
+            field.refresh();
+            CharSequence now = field.getText();
+            boolean hint = Build.VERSION.SDK_INT >= 26 && field.isShowingHintText();
+            if (now != null && now.length() > 0 && !hint) return Input.ok("set-text");
+        }
         clearAccessibilityCache();
         checkSecretField(inputFocus(d), apps, anyField);
         if (input.typeKeys(text)) return Input.ok("keys");
