@@ -2,13 +2,13 @@
 
 ## Unreleased
 
-- macOS focus guard: giving focus back now checks that it took and tries
-  again for about 300 ms. One set could lose to the app's activation still
+- macOS focus guard: giving focus back now checks for about 300 ms that the
+  user's app is in front and sets it again if not. One set could lose to the app's activation still
   in progress, which left the app in front although the guard reported a
   restore (the `smoke --macos` focus check failed in 3 of 9 runs on
   2026-11-30, ns-pp8). If it still fails, the next read says focus was left
   with the app instead of claiming a restore. The helper changed: run
-  `nostrings setup`. Type-checked; not yet run on a Mac.
+  `nostrings setup`. Type-checked in CI; not yet run on a Mac.
 - nostrings installs as a plugin in Claude Code, Codex and Antigravity: one
   command brings the MCP server (`npx -y nostrings@X.Y.Z mcp`, pinned to the
   release) and the skill. The repository root is the plugin and its own
