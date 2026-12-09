@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Tables, outlines and lists show their size in reads, for example
+  `12 table "Files" (200 rows, 3 columns)`, and `nodes()`/`find()` records
+  carry `rowCount` and `columnCount`. The count includes rows scrolled out
+  of view, so an agent can tell whether it has seen every row without
+  paging or printing them all. On macOS (tables, outlines, grids) the
+  helper changed: run `nostrings setup`. On Android it comes from the
+  list's collection info, so the server changed too. Unit-tested; the new
+  `smoke --macos` and `smoke --android` checks have not run yet.
 - `app.choosePath()` no longer types into the app when no open or save panel
   is showing: it throws `no_file_panel` before sending any key. It waits up to
   3 s for the Go to Folder field instead of a fixed 900 ms, so a slow sheet no

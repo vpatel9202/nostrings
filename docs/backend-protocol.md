@@ -121,6 +121,7 @@ whether an Escape watcher is running.
 | `frame` | `[x, y, w, h]` in global screen points, if on screen |
 | `actions` | action names `performAction` accepts |
 | `settable`, `focused`, `selected`, `disabled` | optional booleans |
+| `rowCount`, `columnCount` | optional whole numbers on a table, outline, grid or list: all its rows, not only those on screen |
 
 ## Checking a backend
 
@@ -203,7 +204,9 @@ Stop Running Scripts and the connection closing cancel the same way.
 
 Node shape in `axTree`: `{i, d, role, subrole?, title?, value?, desc?, help?,
 placeholder?, id?, frame?, actions?, focused?, selected?, disabled?,
-settable?, edited?}` (`edited`: a window with unsaved changes). `i` must be stable for the same element for as long as the
+settable?, edited?, rowCount?, columnCount?}` (`edited`: a window with
+unsaved changes; `rowCount`/`columnCount`: a table or list's size, left out
+when unknown). `i` must be stable for the same element for as long as the
 backend runs. `role` uses the macOS AX names (`AXButton`, `AXTextField`, ...);
 other backends map their native roles onto those.
 

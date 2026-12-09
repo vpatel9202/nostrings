@@ -481,6 +481,17 @@ let treeAttributes: [String] = [
     kAXRoleDescriptionAttribute,
 ]
 
+let tableRoles: Set<String> = ["AXTable", "AXOutline", "AXGrid"]
+
+// A count attribute (AXRowCount) when the element has one,
+// else the length of the list attribute (AXRows) without copying it.
+func axCount(_ element: AXUIElement, count: String, list: String) -> Int? {
+    if let n: Int = axAttr(element, count), n >= 0 { return n }
+    var length: CFIndex = 0
+    guard AXUIElementGetAttributeValueCount(element, list as CFString, &length) == .success else { return nil }
+    return length
+}
+
 func axTree(_ params: [String: Any]) throws -> [String: Any] {
     let pid = try params.requireInt("pid")
     _ = try runningApp(pid)
@@ -544,6 +555,12 @@ func axTree(_ params: [String: Any]) throws -> [String: Any] {
         var settable: DarwinBoolean = false
         if AXUIElementIsAttributeSettable(element, kAXValueAttribute as CFString, &settable) == .success, settable.boolValue {
             node["settable"] = true
+        }
+        // A table's size, so an agent knows how many rows there are without
+        // paging through them. Outlines count expanded rows (as AXRows does).
+        if let role = node["role"] as? String, tableRoles.contains(role) {
+            if let n = axCount(element, count: "AXRowCount", list: kAXRowsAttribute) { node["rowCount"] = n }
+            if let n = axCount(element, count: "AXColumnCount", list: kAXColumnsAttribute) { node["columnCount"] = n }
         }
         nodes.append(node)
         if depth >= maxDepth { return }

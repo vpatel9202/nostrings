@@ -3,7 +3,8 @@
 //
 // Node shape from a backend: {i, d, role, subrole?, title?, value?, desc?,
 // help?, placeholder?, id?, frame?: [x,y,w,h] screen points, actions?,
-// focused?, selected?, disabled?, settable?, edited? (a window with unsaved changes)}
+// focused?, selected?, disabled?, settable?, edited? (a window with unsaved changes),
+// rowCount?, columnCount? (a table, outline or list's row and column counts)}
 
 const ROLE_NAMES = {
   AXStaticText: "text",
@@ -116,6 +117,23 @@ function genericId(id) {
   return /^_NS:/.test(id);
 }
 
+// A row or column count a backend reported: a whole number, else null
+// (Android reports -1 for unknown).
+function count(n) {
+  return Number.isInteger(n) && n >= 0 ? n : null;
+}
+
+// "200 rows, 3 columns" for a table, outline or list, so an agent knows its
+// size without paging through it; "" when the backend reported neither.
+function sizeText(node) {
+  const rows = count(node.rowCount);
+  const columns = count(node.columnCount);
+  const parts = [];
+  if (rows != null) parts.push(`${rows} row${rows === 1 ? "" : "s"}`);
+  if (columns != null) parts.push(`${columns} column${columns === 1 ? "" : "s"}`);
+  return parts.join(", ");
+}
+
 // One node as data for scripts (app.nodes, app.find): the same role name,
 // label and flags a read prints, and the frame in image pixels.
 export function nodeRecord(node, { toImage } = {}) {
@@ -126,6 +144,8 @@ export function nodeRecord(node, { toImage } = {}) {
   if (node.placeholder) record.placeholder = node.placeholder;
   if (node.id) record.id = node.id;
   if (node.help) record.help = node.help;
+  if (count(node.rowCount) != null) record.rowCount = node.rowCount;
+  if (count(node.columnCount) != null) record.columnCount = node.columnCount;
   for (const flag of ["focused", "selected", "disabled", "edited"]) if (node[flag]) record[flag] = true;
   if (node.settable && /text|combo|slider|search/.test(role)) record.settable = true;
   record.actions = (node.actions ?? []).map(actionName).filter(Boolean);
@@ -144,6 +164,8 @@ export function nodeLine(node, { toImage } = {}) {
   if (node.placeholder) parts.push(`placeholder=${quote(node.placeholder)}`);
   if (node.id && !genericId(node.id)) parts.push(`id=${node.id}`);
   if (node.help && node.help !== label) parts.push(`help=${quote(node.help)}`);
+  const size = sizeText(node);
+  if (size) parts.push(`(${size})`);
   const flags = [];
   if (node.focused) flags.push("focused");
   if (node.selected) flags.push("selected");
