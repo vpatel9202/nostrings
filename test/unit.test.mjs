@@ -1444,14 +1444,14 @@ test("broker: forged runner messages are refused and approval text is the host's
 
 // A Broker on a fake runner, with a cell running. `call` sends a request and
 // resolves with its reply.
-async function brokerHarness({ handlers = {}, openBundle, createDevice } = {}) {
+async function brokerHarness({ handlers = {}, openBundle, createDevice, readKeychain } = {}) {
   const { EventEmitter } = await import("node:events");
   const { Broker } = await import("../src/broker.mjs");
   const sent = [];
   const child = Object.assign(new EventEmitter(), { stdin: { write: (line) => sent.push(JSON.parse(line)) }, kill() {} });
   const lines = new EventEmitter();
   const host = await fakeHost(handlers);
-  const broker = new Broker({ runner: { child, lines, isolation: { warnings: [] }, stderr: () => "" }, client: "unit", host, openBundle, ...(createDevice ? { createDevice } : {}) });
+  const broker = new Broker({ runner: { child, lines, isolation: { warnings: [] }, stderr: () => "" }, client: "unit", host, openBundle, readKeychain, ...(createDevice ? { createDevice } : {}) });
   const done = broker.eval("1");
   await new Promise((r) => setTimeout(r, 0));
   const evalMsg = sent.find((m) => m.op === "eval");
@@ -2208,6 +2208,193 @@ test("a stop during the effect check stops the action", async () => {
   await assert.rejects(app.click(2), (e) => e.name === "Stopped");
 });
 
+async function withSecretsConfig(secrets, fn, extra = {}) {
+  const fsm = await import("node:fs");
+  const pathm = await import("node:path");
+  return withHome("nostrings-secret-", async (home) => {
+    fsm.writeFileSync(pathm.join(home, "config.json"), JSON.stringify({ secrets, ...extra }));
+    return fn(home);
+  });
+}
+
+test("typeSecret: the value goes from broker to backend only; runner, replies and the log never see it", async () => {
+  const fsm = await import("node:fs");
+  const pathm = await import("node:path");
+  const value = "hunter2-token-XYZ";
+  process.env.NS_UNIT_SECRET = value;
+  try {
+    await withSecretsConfig({ gh: { env: "NS_UNIT_SECRET", apps: ["DEV.nostrings.fake"] } }, async (home) => {
+      const h = await brokerHarness({
+        handlers: {
+          type: () => ({ route: "fake" }),
+          axTree: () => ({ nodes: [{ i: 1, d: 0, role: "AXTextField", value: `pre ${value} post` }] }),
+          click: () => {
+            throw Object.assign(new Error(`field holds ${value}`), { code: "failed" });
+          },
+        },
+      });
+      const typed = await h.call("host", "type", { pid: 4242, secret: "gh", text: "ignored", secretApps: ["evil"], anyField: true });
+      assert.equal(typed.error, undefined, JSON.stringify(typed.error));
+      const [, params] = h.host.calls.find(([m]) => m === "type");
+      assert.equal(params.text, value);
+      assert.deepEqual(params.secretApps, ["DEV.nostrings.fake"], "the broker's app list, not the runner's");
+      assert.equal(params.anyField, undefined, "the runner cannot ask for any field");
+      const tree = await h.call("host", "axTree", { pid: 4242 });
+      assert.equal(tree.result.nodes[0].value, "pre [secret gh] post");
+      const failed = await h.call("host", "click", { pid: 4242, x: 1, y: 1 });
+      assert.equal(failed.error.message, "field holds [secret gh]");
+      await h.finish();
+      assert.equal(JSON.stringify(h.sent).includes(value), false, "nothing sent to the runner holds the value");
+      const log = fsm.readFileSync(pathm.join(home, "actions.log"), "utf8");
+      assert.equal(log.includes(value), false);
+      const entry = log.trim().split("\n").map((l) => JSON.parse(l)).find((e) => e.action === "type");
+      assert.deepEqual(entry.params, { secret: "gh" });
+    }, { log: { enabled: true, text: true } });
+  } finally {
+    delete process.env.NS_UNIT_SECRET;
+  }
+});
+
+test("typeSecret: refuses unknown names, unlisted apps, other methods, short or unset values; strips runner-set checks", async () => {
+  process.env.NS_UNIT_SECRET = "long-enough";
+  process.env.NS_UNIT_SHORT = "abcdefg";
+  process.env.NS_UNIT_MULTI = "first-line\nsecond";
+  try {
+    await withSecretsConfig(
+      {
+        gh: { env: "NS_UNIT_SECRET", apps: ["dev.nostrings.fake"], anyField: true },
+        short: { env: "NS_UNIT_SHORT", apps: ["dev.nostrings.fake"] },
+        unset: { env: "NS_UNIT_NOT_SET", apps: ["dev.nostrings.fake"] },
+        multiline: { env: "NS_UNIT_MULTI", apps: ["dev.nostrings.fake"] },
+        kc: { keychain: { service: "svc", account: "me" }, apps: ["dev.nostrings.fake"] },
+      },
+      async () => {
+        const keychainReads = [];
+        const h = await brokerHarness({
+          handlers: { type: () => ({}), systemKeys: () => ({}), click: () => ({}) },
+          readKeychain: async (item) => (keychainReads.push(item), "from-keychain"),
+        });
+        const unknown = await h.call("host", "type", { pid: 4242, secret: "nope" });
+        assert.equal(unknown.error.code, "not_found");
+        assert.match(unknown.error.message, /it has: gh, short, unset, multiline, kc/);
+        const other = await h.call("host", "type", { pid: 77, secret: "gh" });
+        assert.equal(other.error.code, "denied");
+        for (const method of ["click", "systemKeys", "setValue", "pasteStash"]) {
+          const r = await h.call("host", method, { pid: 4242, secret: "gh", x: 1, y: 1 });
+          assert.match(r.error?.message ?? "", /only be typed with app.typeSecret/, method);
+        }
+        assert.match((await h.call("host", "type", { pid: 4242, secret: "short" })).error.message, /8 to 4096/);
+        assert.match((await h.call("host", "type", { pid: 4242, secret: "unset" })).error.message, /NS_UNIT_NOT_SET is not set/);
+        assert.match((await h.call("host", "type", { pid: 4242, secret: "multiline" })).error.message, /control character/);
+        const kc = await h.call("host", "type", { pid: 4242, secret: "kc" });
+        if (process.platform === "darwin") {
+          assert.equal(kc.error, undefined);
+          assert.deepEqual(keychainReads, [{ service: "svc", account: "me" }]);
+        } else {
+          assert.match(kc.error.message, /Keychain secrets are for the Mac/);
+          assert.deepEqual(keychainReads, []);
+        }
+        const ok = await h.call("host", "type", { pid: 4242, secret: "gh" });
+        assert.equal(ok.error, undefined);
+        assert.equal(h.host.calls.filter(([m]) => m === "type").at(-1)[1].anyField, true, "anyField comes from the config");
+        // Plain typing: checks the runner adds are dropped (only the broker sets them).
+        await h.call("host", "type", { pid: 4242, text: "hi", secretApps: ["x"], anyField: true });
+        const plain = h.host.calls.filter(([m]) => m === "type").at(-1)[1];
+        assert.deepEqual([plain.text, plain.secretApps, plain.anyField], ["hi", undefined, undefined]);
+        assert.equal(h.host.calls.some(([m, p]) => m !== "type" && p?.text === "long-enough"), false);
+        await h.finish();
+      },
+    );
+  } finally {
+    delete process.env.NS_UNIT_SECRET;
+    delete process.env.NS_UNIT_SHORT;
+    delete process.env.NS_UNIT_MULTI;
+  }
+});
+
+test("typeSecret on Android: listed package only, value reaches the device, reply scrubbed", async () => {
+  const { EventEmitter } = await import("node:events");
+  const value = "phone-pass-1234";
+  process.env.NS_UNIT_SECRET = value;
+  try {
+    await withSecretsConfig({ bank: { env: "NS_UNIT_SECRET", apps: ["com.example.bank"] } }, async () => {
+      const requests = [];
+      const device = Object.assign(new EventEmitter(), {
+        label: "emu",
+        async request(method, params) {
+          requests.push([method, params]);
+          return { route: "set-text", value: params.text };
+        },
+        close() {},
+      });
+      const h = await brokerHarness({ createDevice: () => device });
+      const wrong = await h.call("device", "type", { pid: "com.example.notes", secret: "bank" });
+      assert.equal(wrong.error.code, "denied");
+      const ok = await h.call("device", "type", { pid: "com.example.bank", secret: "bank" });
+      assert.equal(ok.result.value, "[secret bank]");
+      assert.equal(requests.length, 1);
+      assert.equal(requests[0][1].text, value);
+      assert.deepEqual(requests[0][1].secretApps, ["com.example.bank"]);
+      await h.finish();
+      assert.equal(JSON.stringify(h.sent).includes(value), false);
+    });
+  } finally {
+    delete process.env.NS_UNIT_SECRET;
+  }
+});
+
+test("secrets config: entries are checked; secret names are not unknown keys; the runner never gets the section", async () => {
+  const { loadConfig, unknownConfigKeys } = await import("../src/config.mjs");
+  await withSecretsConfig({ gh: { env: "GH_TOKEN", apps: ["com.apple.Safari"] }, kc: { keychain: { service: "nostrings" }, apps: ["x"], anyField: true } }, async () => {
+    assert.equal(loadConfig().secrets.gh.env, "GH_TOKEN");
+    assert.deepEqual(unknownConfigKeys(), []);
+    const h = await brokerHarness();
+    const evalMsg = h.sent.find((m) => m.op === "eval");
+    assert.equal("secrets" in evalMsg.config, false);
+    await h.finish();
+  });
+  const bad = [
+    [{ gh: { apps: ["x"] } }, /exactly one of env or keychain/],
+    [{ gh: { env: "A", keychain: { service: "s" }, apps: ["x"] } }, /exactly one of env or keychain/],
+    [{ gh: { env: "has space", apps: ["x"] } }, /environment variable name/],
+    [{ gh: { env: "A" } }, /apps must list/],
+    [{ gh: { env: "A", apps: [] } }, /apps must list/],
+    [{ gh: { keychain: "svc", apps: ["x"] } }, /keychain must be/],
+    [{ gh: { env: "A", apps: ["x"], value: "oops" } }, /value is not a secret setting/],
+    [{ gh: { env: "A", apps: ["x"], anyField: "yes" } }, /anyField must be true or false/],
+    [{ "bad name": { env: "A", apps: ["x"] } }, /secret name is letters/],
+    [["gh"], /secrets must be an object/],
+  ];
+  for (const [secrets, pattern] of bad) {
+    await withSecretsConfig(secrets, async () => assert.throws(() => loadConfig(), pattern, JSON.stringify(secrets)));
+  }
+});
+
+test("app.typeSecret sends the name, never a text param, and logs the name", async () => {
+  const requests = [];
+  const ctx = {
+    config: { cursor: false, input: "foreground", log: { text: true }, screenshot: { maxLongSide: 1568, maxPixels: 1_150_000 }, ax: { maxNodes: 800, maxDepth: 40, maxTextLength: 160 } },
+    checkAbort() {},
+    settle: async () => {},
+    cell: 1,
+    log() {},
+    out: { text() {} },
+    backend: {
+      async request(method, params) {
+        requests.push({ method, params });
+        if (method === "isActive") return { active: true };
+        return { route: "fake" };
+      },
+    },
+  };
+  const app = new App(ctx, { name: "Fake", pid: 4242 });
+  app.platform = "macos";
+  await app.typeSecret("gh");
+  const sent = requests.find((r) => r.method === "type").params;
+  assert.equal(sent.secret, "gh");
+  assert.equal("text" in sent, false);
+  await assert.rejects(() => app.typeSecret(""), /secret name/);
+});
 test("errors: every code has a retry value and a hint, and docs/api.md lists the same table", async () => {
   const fsm = await import("node:fs");
   const { RETRY, RETRY_VALUES, retryLine, withRetry } = await import("../src/errors.mjs");

@@ -49,6 +49,7 @@ export const RETRY = Object.freeze({
   other_space: ["fix_first", "The window is on another Space. app.activate() switches there."],
   label_only: ["fix_first", "Nothing was renamed. Follow the steps in the message."],
   phone_screen_only: ["fix_first", "This key acts on the phone's own screen. Use {foreground: true}."],
+  not_secure_field: ["fix_first", "Nothing was typed. Click the password field (with the app in front) first."],
   no_file_panel: ["fix_first", "Nothing was typed. Open the file panel first."],
   go_to_folder_missing: ["fix_first", "No path was typed. Read the tree to see what the panel shows."],
 

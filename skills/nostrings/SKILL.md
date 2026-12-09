@@ -107,6 +107,11 @@ background with `{window: <title>}` before passing `{foreground: true}`. Use
 foreground only for the step that needs it, not every action after it: the
 app stays frontmost and the user's app switch then trips "Stopped:".
 
+Passwords and tokens: never ask the user to paste one to you. Click the password
+field, then `app.typeSecret(name)` with a name the user set up under `secrets` in
+`~/.nostrings/config.json`; the value never reaches you. If none fits, ask the user
+to add one (SECURITY.md#secrets).
+
 To rename a file in Finder: click the item, `pressKey("Return")`,
 `pressKey("super+a")` (the field selects only the base name, and `ctrl+a`
 moves to line start on macOS), `typeText(name)`, `pressKey("Return")`.

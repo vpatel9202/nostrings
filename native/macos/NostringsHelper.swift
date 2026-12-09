@@ -686,6 +686,10 @@ func post(_ event: CGEvent?) {
 // Keyboard events go to the target app's process when it is in the
 // background, so typing does not depend on (or steal) the user's focus.
 var keyTargetPid: pid_t?
+// A secret's keys go to its app's process even when that app is in front,
+// never to the system: a panel that takes keys without becoming the front
+// app (Spotlight, the emoji picker) must not receive them.
+var secretKeysToPid = false
 
 func postKey(_ event: CGEvent?) {
     guard let e = event else { return }
@@ -693,6 +697,8 @@ func postKey(_ event: CGEvent?) {
     e.setIntegerValueField(.eventSourceUserData, value: syntheticMarker)
     if let route = backgroundRoute {
         route.postKey(e)
+    } else if secretKeysToPid, let pid = keyTargetPid {
+        e.postToPid(pid)
     } else if let pid = keyTargetPid, let app = NSRunningApplication(processIdentifier: pid), !app.isActive {
         e.postToPid(pid)
     } else {
@@ -705,13 +711,14 @@ let modifierKeyCodes: [String: CGKeyCode] = ["ctrl": 59, "shift": 56, "alt": 58,
 // Whether postKey sends to the system (the foreground route) rather than to a process.
 func postsToHID() -> Bool {
     if backgroundRoute != nil { return false }
+    if secretKeysToPid && keyTargetPid != nil { return false }
     if let pid = keyTargetPid, let app = NSRunningApplication(processIdentifier: pid), !app.isActive { return false }
     return true
 }
 
 func withKeyTarget<T>(_ params: [String: Any], _ body: () throws -> T) rethrows -> T {
     keyTargetPid = params.int("pid").map { pid_t($0) }
-    defer { keyTargetPid = nil }
+    defer { keyTargetPid = nil; secretKeysToPid = false }
     return try body()
 }
 
@@ -876,6 +883,36 @@ func typeText(_ params: [String: Any]) throws -> [String: Any] {
     }
     flush()
     return [:]
+}
+
+// app.typeSecret: the broker sends `secretApps` (and `anyField` when the
+// user allowed any field) with a secret's value. Checked here, after the
+// input route made the window key and right before typing: the keys go to
+// an app on that list, into a password field (whose value Accessibility and
+// screenshots do not show), or nothing is typed.
+func checkSecretTarget(_ params: [String: Any]) throws {
+    guard params["secret"] != nil || params["secretApps"] != nil else { return }
+    // Fail closed: a secret without a well-formed app list is not typed.
+    guard let apps = params["secretApps"] as? [String], !apps.isEmpty else {
+        throw HelperError("A secret came without its app list. Nothing was typed.", code: "bad_request")
+    }
+    let pid = pid_t(try params.requireInt("pid"))
+    let bundle = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? ""
+    if !apps.contains(where: { $0.caseInsensitiveCompare(bundle) == .orderedSame }) {
+        throw HelperError("This secret may only be typed into \(apps.joined(separator: ", ")), not \(bundle.isEmpty ? "pid \(pid)" : bundle). Nothing was typed.", code: "denied")
+    }
+    // Foreground keys go to whatever app is in front.
+    if params.string("mode") != "background" && NSWorkspace.shared.frontmostApplication?.processIdentifier != pid {
+        throw HelperError("\(bundle) is not in front, so the keys could reach another app. Nothing was typed.", code: "not_secure_field")
+    }
+    if params.bool("anyField") != true {
+        let app = AXUIElementCreateApplication(pid)
+        guard let focused: AXUIElement = axAttr(app, kAXFocusedUIElementAttribute),
+              (axAttr(focused, kAXSubroleAttribute) as String?) == "AXSecureTextField" else {
+            throw HelperError("The focused element is not a password field; click the password field first. Nothing was typed.", code: "not_secure_field")
+        }
+    }
+    secretKeysToPid = true
 }
 
 // typeText(text, {exact: true}): inserts each run of text through
@@ -2915,8 +2952,8 @@ func dispatch(_ connection: Connection, _ method: String, _ params: [String: Any
         p["value"] = true
         return try guarded(p) { try setValue(p) }
     case "keys": return try withInputRoute(params, .keys) { try withKeyTarget(params) { try pressKeys(params) } }
-    case "type": return try withInputRoute(params, .keys) { try withKeyTarget(params) { try typeText(params) } }
-    case "insertText": return try withInputRoute(params, .keys) { try withKeyTarget(params) { try insertText(params) } }
+    case "type": return try withInputRoute(params, .keys) { try withKeyTarget(params) { () throws -> [String: Any] in try checkSecretTarget(params); return try typeText(params) } }
+    case "insertText": return try withInputRoute(params, .keys) { try withKeyTarget(params) { () throws -> [String: Any] in try checkSecretTarget(params); return try insertText(params) } }
     case "click": return try withInputRoute(params, .mouse) { try click(params) }
     case "cursor": return try cursorCommand(params)
     case "makeKey":
