@@ -1308,8 +1308,9 @@ func withInputRoute(_ params: [String: Any], _ kind: InputKind, _ body: () throw
 // each background action is checked right after it runs, and then watched
 // for `watchSeconds`: if the target app becomes frontmost in that time and the
 // user's input does not explain it (no mouse press just before, no Cmd+Tab),
-// the user's app gets focus back, once per watch. A late restore is reported
-// in the next guarded result as `lateFocusRestored`.
+// the user's app gets focus back, once per watch (set again and checked
+// for about 300 ms, since one set can lose to the activation). A late
+// restore is reported in the next guarded result as `lateFocusRestored`.
 final class FocusGuard {
     static let shared = FocusGuard()
     static let watchSeconds = 2.5
@@ -1323,6 +1324,7 @@ final class FocusGuard {
     private var restores = 0
     private var late: [String: Any]?
     private var observer: NSObjectProtocol?
+    private var generation = 0           // bumped by disarm and each arming; stops a running giveBack
 
     // Called once on the main thread at startup.
     func install() {
@@ -1344,8 +1346,34 @@ final class FocusGuard {
         return CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .flagsChanged) < min(window, 0.8)
     }
 
-    private func giveBack(to pid: pid_t) {
-        AXUIElementSetAttributeValue(AXUIElementCreateApplication(pid), kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+    // Gives the user's app focus back and checks that it stays back. One AX
+    // set can lose to an activation still in progress: the observer fires as
+    // the target activates, and the target can come back in front after the
+    // set (ns-pp8: the fixture stayed in front in 3 of 9 smoke runs although
+    // the guard had restored). So for about 300 ms read frontmost through
+    // Accessibility (live, unlike NSWorkspace, which updates on the main run
+    // loop) and set it again whenever the user's app is not in front. Stops
+    // when a third app comes forward, the user's own input explains the
+    // switch, or nostrings disarms or re-arms the guard. Returns false if the
+    // user's app is not frontmost at the end.
+    static let retryMicros: [useconds_t] = [0, 60_000, 60_000, 60_000, 60_000, 60_000, 60_000]
+    @discardableResult
+    private func giveBack(to user: pid_t, from target: pid_t) -> Bool {
+        let started = Date()
+        lock.lock(); let gen = generation; lock.unlock()
+        let userApp = AXUIElementCreateApplication(user)
+        let targetApp = AXUIElementCreateApplication(target)
+        AXUIElementSetMessagingTimeout(userApp, 0.5)
+        AXUIElementSetMessagingTimeout(targetApp, 0.5)
+        for wait in FocusGuard.retryMicros {
+            if wait > 0 { usleep(wait) }
+            lock.lock(); let current = generation; lock.unlock()
+            if current != gen || userCaused(target, since: started) { return true }
+            if axAttr(userApp, kAXFrontmostAttribute) as Bool? == true { continue }
+            if axAttr(targetApp, kAXFrontmostAttribute) as Bool? == false { return true }   // a third app is in front
+            AXUIElementSetAttributeValue(userApp, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+        }
+        return axAttr(userApp, kAXFrontmostAttribute) as Bool? == true
     }
 
     private func activated(_ app: NSRunningApplication) {
@@ -1374,7 +1402,15 @@ final class FocusGuard {
         restores += 1
         late = ["pid": Int(pid), "app": app.localizedName ?? "", "afterMs": ms, "restored": true]
         lock.unlock()
-        giveBack(to: user)
+        // This runs on the main thread; the retries sleep, so run them off it.
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self = self, !self.giveBack(to: user, from: pid) else { return }
+            self.lock.lock()
+            if self.late?["pid"] as? Int == Int(pid) {
+                self.late = ["pid": Int(pid), "app": app.localizedName ?? "", "afterMs": ms, "restored": false, "reason": "nostrings could not give focus back"]
+            }
+            self.lock.unlock()
+        }
     }
 
     // nostrings itself is bringing an app forward (activate, foreground
@@ -1382,6 +1418,7 @@ final class FocusGuard {
     // would pull the user's old app back over it.
     func disarm() {
         lock.lock(); defer { lock.unlock() }
+        generation += 1
         deadline = .distantPast
         userPid = 0
         if late?["restored"] as? Bool == false { late = nil }
@@ -1403,6 +1440,7 @@ final class FocusGuard {
         let userApp = front?.processIdentifier ?? 0
         let armed = userApp != 0 && userApp != pid
         if armed {
+            generation += 1
             restoredThisWatch = false
             targetPid = pid
             userPid = userApp
@@ -1422,7 +1460,7 @@ final class FocusGuard {
             restored = true
             late = nil
             lock.unlock()
-            giveBack(to: userApp)
+            if !giveBack(to: userApp, from: pid) { restored = false }
             lock.lock()
         }
         if armed { deadline = Date().addingTimeInterval(FocusGuard.watchSeconds) }

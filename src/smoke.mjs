@@ -843,10 +843,11 @@ export async function runMacSmoke({ keep = false, foreground = true } = {}) {
       const longest = Math.max(0, ...awayMs);
       const told = await run(`await fx.getAXState()`);
       const noticed = /\(focus: .*gave focus back/.test(told.text);
+      const focusLine = told.text.match(/\(focus: [^\n]*/)?.[0] ?? "no focus notice";
       step(
         "new and secondary window in the background: the user's app stays frontmost (any switch undone within 300 ms)",
         !opened.isError && tried && seen.length > 0 && longest <= 300 && seen.at(-1).app === seen[0].app && noticed,
-        `${opened.isError ? opened.text : `route ${opened.text.trim()}`}; fixture activated itself: ${tried}; frontmost: ${seen.map((s) => `${s.ms} ms ${s.app}`).join(", ") || "not sampled"}; notice on next read: ${noticed}`,
+        `${opened.isError ? opened.text : `route ${opened.text.trim()}`}; fixture activated itself: ${tried}; frontmost: ${seen.map((s) => `${s.ms} ms ${s.app}`).join(", ") || "not sampled"}; next read: ${focusLine}`,
       );
       await run(`for (let i = 0; i < 4; i++) { const w = (await fx.windows()).find((x) => /Fixture Window|Fixture Secondary/.test(x.title)); if (!w) break; await fx.window(w.index).close(); }`);
     }
