@@ -73,6 +73,11 @@ await clock.getAXState();
   hover buttons (archive, flag, delete) are accessibility actions. Reads list
   them by name and `app.performSecondaryAction(i, "Archive")` runs them, with
   no right-click menu or screenshot to find the button.
+- **Web pages in Electron apps, when the tree is thin.** If you started an
+  Electron app or Chrome with a debugging port, `app.dom.query("button")`
+  reads its DOM: exact text, attributes, CSS selectors. Read only, asks
+  first, and nostrings never opens a port itself. (New; tested on Chromium,
+  not yet on a Mac.)
 - **Mac and phone in one script.** A script can read a code from the phone's
   notifications and type it into a Mac app, with variables shared between
   the two.

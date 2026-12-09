@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- `app.dom` (macOS): read a Chromium or Electron app's web pages through
+  DevTools when the accessibility tree is too thin: `targets()`,
+  `query(selector)` (tag, text, attributes, value, visibility, rect),
+  `text()` and `html()`. Attach only and read only: it uses a debugging port
+  the user opened (`--remote-debugging-port`, or Chrome 144+'s
+  chrome://inspect toggle), checks that the app's own process holds it,
+  and asks first under `macos:devtools:<bundle id>`. Scripts send a CSS
+  selector; the broker sends a fixed read run in an isolated world. New
+  error code `no_devtools`. Design in docs/internal/cdp-design.md. Tested
+  against headless Chromium on Linux and with unit tests; not yet run on a
+  Mac with an Electron app.
 - Android: typing into a web page field no longer falls back to key events
   when the WebView applies the text late. Non-ASCII text failed with "no key
   on the virtual keyboard"; for ASCII text the same race would type it twice

@@ -197,6 +197,10 @@ const ctx = {
     if (!ref) return Promise.reject(new Error("OCR needs a capture from this call"));
     return call("nostrings", "ocr", { ref, languages: Array.isArray(options.languages) ? options.languages.map(String) : [] });
   },
+  // app.dom: the broker holds the DevTools connection and sends only fixed reads.
+  dom(params) {
+    return call("nostrings", "dom", params);
+  },
 };
 
 function scriptsApi() {

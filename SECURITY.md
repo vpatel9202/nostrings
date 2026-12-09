@@ -100,7 +100,7 @@ This is the full default list, from `askFirstByDefault` in
 | System and security prompts | `com.apple.systempreferences`, `com.apple.installer`, `com.apple.securityagent`, `com.apple.coreservices.uiagent`, `com.apple.usernotificationcenter`, `com.apple.appstore` |
 | Password managers | `com.apple.keychainaccess`, `com.apple.passwords`, `com.1password.1password`, `com.agilebits.onepassword7`, `com.bitwarden.desktop`, `com.lastpass.lastpassmacdesktop` |
 | Messages and calls | `com.apple.mobilesms`, `com.apple.facetime`, `com.apple.mail` |
-| Not one app | `macos:screen`, `macos:clipboard`, `macos:notifications`, `macos:system`, `macos:files` |
+| Not one app | `macos:screen`, `macos:clipboard`, `macos:notifications`, `macos:system`, `macos:files`, `macos:devtools:<bundle id>` (`app.dom`) |
 
 Order of checks for each app: `deny`, then `allow`, then this list (ask), then
 the `approval` mode.
@@ -108,6 +108,35 @@ the `approval` mode.
 One target is refused: Nostrings Helper itself
 (`io.github.vpatel9202.nostrings.helper`). Its windows are the approval
 dialogs, and an agent that could press them would approve itself.
+
+## Web pages through DevTools (`app.dom`)
+
+`app.dom` reads a Chromium or Electron app's pages over the Chrome DevTools
+Protocol. Because DevTools can read anything in a page (and a debugging port
+can do much more), it is limited:
+
+- **Attach only.** nostrings never relaunches an app, adds a flag, or opens a
+  port. It reads a port only when the app's own command line has
+  `--remote-debugging-port`, or Chrome 144+ has remote debugging turned on at
+  `chrome://inspect/#remote-debugging` (Chrome asks the user to allow each
+  connection).
+- **That app's port.** The port must be held by the approved app's own process
+  (checked with `lsof`), so a stale port file or another program's port is
+  not used.
+- **Asks first, twice.** The app's own approval, then `macos:devtools:<bundle
+  id>`. Revoke Session Approvals stops reads on a connection already open.
+- **Read only, fixed requests.** The connection is in the session's privileged
+  process, not the script runner (which has no network). Scripts send a CSS
+  selector, never CDP methods or JavaScript. The broker sends only
+  `Target.getTargets`, `Target.attachToTarget`/`detachFromTarget`,
+  `Page.getFrameTree`, `Page.createIsolatedWorld` and one `Runtime.evaluate`
+  of a fixed read script in that isolated world. Password field values are
+  left out; other text is returned as the page shows it, and secrets from
+  `secrets` are scrubbed as everywhere else.
+
+What it does not protect: a port the user opened is open to every program on
+this Mac for as long as the app runs, whether or not nostrings uses it. Close
+the app (or turn the Chrome toggle off) when done.
 
 ## Secrets
 
