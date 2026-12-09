@@ -547,7 +547,10 @@ struct SwiftUIPanel: View {
                 Button("Duplicate") { report("swiftui.menu", ["item": "Duplicate"]) }
                 Button("Archive") { report("swiftui.menu", ["item": "Archive"]) }
             }
-            List(rows, id: \.self, selection: $model.picked) { Text($0) }
+            // A custom accessibility action, as Mail puts Archive on a row.
+            List(rows, id: \.self, selection: $model.picked) { row in
+                Text(row).accessibilityAction(named: "Archive") { report("swiftui.rowaction", ["action": "Archive", "item": row]) }
+            }
                 .frame(height: 90)
         }
         .padding(16)

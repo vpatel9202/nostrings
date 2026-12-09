@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
 import { App, findWindow, pickWindow } from "../src/api.mjs";
-import { diffTrees, formatTree } from "../src/axformat.mjs";
+import { diffTrees, formatTree, nodeRecord } from "../src/axformat.mjs";
 import { toImage, toScreen, viewFor } from "../src/geometry.mjs";
 import { parseChord, parseKeys } from "../src/keys.mjs";
 import { createCellContext } from "../src/realm.mjs";
@@ -65,6 +65,48 @@ test("a window with unsaved changes says so, and a save shows up in the diff", (
   assert.deepEqual(edited, ['0 window "notes.txt" (unsaved changes)']);
   const saved = formatTree([{ i: 0, d: 0, role: "AXWindow", title: "notes.txt" }]);
   assert.deepEqual(diffTrees(edited, saved), ['~0 window "notes.txt"']);
+});
+
+test("custom accessibility actions show by title and run by name", async () => {
+  const ARCHIVE = "Name:Archive\nTarget:0x0\nSelector:(null)";
+  const FLAG = "Name:Flag, then file\nTarget:0x0\nSelector:(null)";
+  const row = { i: 0, d: 0, role: "AXRow", actions: ["AXPress", ARCHIVE] };
+  assert.match(formatTree([row])[0], /actions: Archive$/);
+  assert.equal(formatTree([{ ...row, actions: ["AXIncrement", FLAG] }])[0], '0 row actions: increment, "Flag, then file"');
+  // Android custom actions arrive as their label and keep its case.
+  assert.match(formatTree([{ ...row, actions: ["AXPress", "Mark as read"] }])[0], /actions: Mark as read$/);
+  assert.deepEqual(nodeRecord(row).actions, ["press", "Archive"]);
+
+  const calls = [];
+  const ctx = {
+    config: { screenshot: { maxLongSide: 1568, maxPixels: 1_150_000 }, ax: { maxNodes: 800, maxDepth: 40, maxTextLength: 160 } },
+    checkAbort() {},
+    log() {},
+    async settle() {},
+    out: { text() {} },
+    backend: {
+      platform: "macos",
+      async request(method, params) {
+        calls.push([method, params]);
+        if (method === "actionNames") return { actions: ["AXPress", "AXShowMenu", ARCHIVE] };
+        if (method === "performAction") return { route: "background" };
+        throw new Error(`unexpected ${method}`);
+      },
+    },
+  };
+  const app = new App(ctx, { name: "Mail", pid: 1 });
+  for (const name of ["Archive", "archive", ARCHIVE]) {
+    calls.length = 0;
+    await app.performSecondaryAction(0, name);
+    assert.equal(calls.find(([m]) => m === "performAction")[1].action, ARCHIVE);
+  }
+  // Standard names still match every way they did.
+  for (const name of ["AXShowMenu", "ShowMenu", "show menu"]) {
+    calls.length = 0;
+    await app.performSecondaryAction(0, name);
+    assert.equal(calls.find(([m]) => m === "performAction")[1].action, "AXShowMenu");
+  }
+  await assert.rejects(app.performSecondaryAction(0, "Delete"), /has no action "Delete"\. It has: "press", "show menu", "Archive"/);
 });
 
 test("tree lines are compact and diffs are keyed by index", () => {

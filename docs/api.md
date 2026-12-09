@@ -222,8 +222,18 @@ windows).
   first; `ctrl+a` moves to line start on macOS.
 - `app.focus(index)` gives an element keyboard focus.
 - `app.selectText(index, {start, length})` selects text in a field.
-- `app.listActions(index)` and `app.performSecondaryAction(index, name)`
-  run an accessibility action such as `"Show Menu"` or `"Increment"`.
+- `app.performSecondaryAction(index, name)` runs any accessibility action
+  the element offers: a standard one such as `"Show Menu"` or `"Increment"`,
+  or a custom action the app defines, such as `"Archive"` on a mail row.
+  Apps put custom actions (archive, flag, delete, reply) behind swipe gestures
+  and hover buttons that a screenshot never shows; reads list them by title
+  after `actions:` (`12 row "Lunch on Friday" actions: Archive, Flag`), and
+  `nodes()`/`find()` return them in `actions`. Names match without case or
+  spaces, so `"archive"`, `"show menu"` and `"AXShowMenu"` all work. On macOS
+  a custom action is the `Name:Archive\nTarget:...` string AppKit reports; on
+  Android it is the action's label.
+- `app.listActions(index)` returns the element's raw action names
+  (`"AXPress"`, `"Name:Archive\nTarget:0x0\nSelector:(null)"`).
 - `app.activate()` brings the app to the front (rarely needed).
 
 ## macOS: menus, windows, files, and the rest of the Mac
