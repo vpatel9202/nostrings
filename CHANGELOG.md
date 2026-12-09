@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Custom accessibility actions, such as Archive on a mail row, show in reads
+  by title (`actions: Archive`) and in `nodes()`/`find()` results, and
+  `performSecondaryAction(index, "Archive")` runs them. On macOS they were
+  left out of reads and could only be run by passing AppKit's raw
+  `Name:Archive\nTarget:0x0\nSelector:(null)` string. Android custom actions
+  keep their label's case in reads (they were lowercased).
 - `find`, `expect`, `scrollTo` and `menuExtra` throw on a query key they do
   not know, with a did-you-mean hint, instead of ignoring it: `{lable: "Save"}`
   used to match every element, so `expect` passed on the wrong one. A script
