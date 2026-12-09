@@ -106,6 +106,9 @@ const CHOICES = {
   androidScreen: ["hidden", "phone"],
 };
 
+// Numbers with a tighter range than "0 or more".
+const RANGES = { timeoutMs: [1, MAX_TIMEOUT_MS], "screenshot.quality": [0, 100] };
+
 const kind = (v) => (v === null ? "null" : Array.isArray(v) ? "array" : typeof v);
 
 // Unknown keys in a user config, with a hint for each: ["ax.maxnodes (did
@@ -145,6 +148,10 @@ function configErrors(config) {
       for (const key of Object.keys(base)) check(value[key], base[key], `${name}.${key}`);
       return;
     }
+    if (want === "number" && !(Number.isFinite(value) && value >= 0)) errors.push(`${name} must be a number 0 or more (got ${JSON.stringify(value)})`);
+    if (want === "array" && !value.every((e) => typeof e === "string")) errors.push(`${name} must be a list of app names or bundle ids (strings)`);
+    const range = RANGES[name];
+    if (range && !(Number.isInteger(value) && value >= range[0] && value <= range[1])) errors.push(`${name} must be a whole number from ${range[0]} to ${range[1]} (got ${JSON.stringify(value)})`);
     const choices = CHOICES[name];
     if (choices && !choices.includes(value)) errors.push(`${name} must be ${choices.slice(0, -1).join(", ")}${choices.length > 2 ? "," : ""} or ${choices.at(-1)} (got ${JSON.stringify(value)})`);
   };
@@ -152,7 +159,7 @@ function configErrors(config) {
   for (const [key, type] of Object.entries(OPTIONAL)) {
     const value = config[key];
     if (value == null) continue;
-    if (typeof value !== type) errors.push(`${key} must be a ${type} (got ${JSON.stringify(value)})`);
+    if (typeof value !== type || (type === "number" && !(Number.isFinite(value) && value >= 0))) errors.push(`${key} must be a ${type === "number" ? "number 0 or more" : type} (got ${JSON.stringify(value)})`);
     else if (CHOICES[key] && !CHOICES[key].includes(value)) errors.push(`${key} must be ${CHOICES[key].join(" or ")} (got ${JSON.stringify(value)})`);
   }
   return errors;

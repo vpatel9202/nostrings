@@ -4,7 +4,8 @@
 
 - Config typos are no longer ignored. A word setting outside its choices
   (`"input": "fg"`, `"screenshot": {"format": "jpg"}`, `androidScreen`) or a
-  value of the wrong type (`"cursor": "false"`) is now an error naming the
+  value of the wrong type or out of range (`"cursor": "false"`,
+  `"timeoutMs": 0`) is now an error naming the
   key and what it takes; before, `input` and `screenshot.format` quietly
   fell back to the default. Unknown keys are ignored with a warning and a
   did-you-mean hint (`ax.maxnodes (did you mean ax.maxNodes?)`), shown in

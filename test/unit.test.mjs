@@ -1894,6 +1894,10 @@ test("config: bad choices and types throw, naming the key and its allowed values
     assert.throws(() => loadConfig(), (e) => /cursor must be a boolean/.test(e.message) && /allow must be a list/.test(e.message) && /screenshot must be an object/.test(e.message));
     write({ ax: { maxNodes: "800" } });
     assert.throws(() => loadConfig(), /ax\.maxNodes must be a number/);
+    write({ timeoutMs: 0, screenshot: { quality: 900 }, settleMs: -5, allow: [1, null] });
+    assert.throws(() => loadConfig(), (e) => /timeoutMs must be a whole number from 1/.test(e.message) && /screenshot\.quality must be a whole number from 0 to 100/.test(e.message) && /settleMs must be a number 0 or more/.test(e.message) && /allow must be a list of app names/.test(e.message));
+    write({ androidSettleMs: -1 });
+    assert.throws(() => loadConfig(), /androidSettleMs must be a number 0 or more/);
     write([]);
     assert.throws(() => loadConfig(), /must hold a JSON object/);
     write({});
@@ -1935,6 +1939,11 @@ test("config: unknown keys warn once in a session result, in doctor and in nostr
     const bad = cp.spawnSync(process.execPath, [bin, "config"], { encoding: "utf8", timeout: 60000, env: { ...process.env, NOSTRINGS_HOME: home } });
     assert.notEqual(bad.status, 0);
     assert.match(bad.stderr, /input must be background or foreground/);
+    // With no daemon running, run says why instead of waiting for one that exits.
+    const run = cp.spawnSync(process.execPath, [bin, "run", "1+1"], { encoding: "utf8", timeout: 60000, env: { ...process.env, NOSTRINGS_HOME: home } });
+    assert.notEqual(run.status, 0);
+    assert.match(run.stderr, /input must be background or foreground/);
+    assert.doesNotMatch(run.stderr, /did not start/);
   });
 });
 
@@ -1971,4 +1980,6 @@ test("getScreenshot refuses a format or quality typo before calling the backend"
   const { app } = fakeApp();
   await assert.rejects(app.getScreenshot({ format: "jpg" }), /format is "png" or "jpeg", not "jpg"/);
   await assert.rejects(app.getScreenshot({ quality: 150 }), /quality is a number from 0 to 100/);
+  // null means "use the config default", as before.
+  await assert.rejects(app.getScreenshot({ format: null, quality: null }), /unexpected screenshot/);
 });

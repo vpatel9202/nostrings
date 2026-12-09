@@ -101,8 +101,10 @@ created with mode 0600 by `allow`, `deny`, `revoke`, `approval`, or the
 valid JSON is an error. Any subset of keys may be set. Nested objects are
 merged key by key; arrays and scalars replace the default.
 
-A value of the wrong type (`"cursor": "false"`), or a word setting outside
-its choices (`"input": "fg"`, `"screenshot": {"format": "jpg"}`), is an
+A value of the wrong type (`"cursor": "false"`), a negative number, a
+number out of range (`timeoutMs` 1 to 2147483647, `screenshot.quality` 0 to
+100), an app list with a non-string entry, or a word setting outside its
+choices (`"input": "fg"`, `"screenshot": {"format": "jpg"}`), is an
 error: every script, `nostrings config` and `doctor` fail with a message
 naming the key and what it takes. An unknown key, such as a typo
 (`"ax": {"maxnodes": 500}`), is ignored with a warning that suggests the

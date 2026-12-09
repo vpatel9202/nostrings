@@ -1693,8 +1693,8 @@ function macSystem(ctx, gbRef) {
 // The helper makes a JPEG only for "jpeg" and a PNG for anything else, so a
 // typo ("jpg") would quietly return a PNG.
 function checkImageOptions({ format, quality }) {
-  if (format !== undefined && format !== "png" && format !== "jpeg") throw new Error(`Screenshot format is "png" or "jpeg", not ${JSON.stringify(format)}`);
-  if (quality !== undefined && !(typeof quality === "number" && quality >= 0 && quality <= 100)) throw new Error(`Screenshot quality is a number from 0 to 100, not ${JSON.stringify(quality)}`);
+  if (format != null && format !== "png" && format !== "jpeg") throw new Error(`Screenshot format is "png" or "jpeg", not ${JSON.stringify(format)}`);
+  if (quality != null && !(typeof quality === "number" && quality >= 0 && quality <= 100)) throw new Error(`Screenshot quality is a number from 0 to 100, not ${JSON.stringify(quality)}`);
 }
 
 function describeQuery(query) {
