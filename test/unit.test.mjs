@@ -495,6 +495,14 @@ test("find, expect and text reach controls past the printed-read cap; prints sta
   assert.equal(await app.find({ label: "Nope" }), null);
   assert.equal(printed.length, 0);
 
+  // A polling loop pays for the shallow read once; after that it reads deep.
+  reads.length = 0;
+  nodes.push({ i: 5001, d: 1, role: "AXStaticText", title: "Sending", frame: [80, 260, 60, 30] });
+  setTimeout(() => nodes.pop(), 30);
+  assert.equal(await app.expect({ label: "Sending" }, { gone: true, timeout: 2000 }), true);
+  assert.deepEqual(reads.slice(0, 2), [800, 10_000]);
+  assert.ok(reads.slice(2).every((n) => n === 10_000), `later polls read ${reads.slice(2)}`);
+
   // A printed read stays at the print cap and points at find().
   const text = await app.getAXState();
   assert.ok(text.split("\n").length < 300, `print has ${text.split("\n").length} lines`);

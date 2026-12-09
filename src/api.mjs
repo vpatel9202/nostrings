@@ -538,16 +538,20 @@ export class App {
   // and cut at ax.maxNodes, which can drop on-screen controls that come after
   // a long list; so a miss in a cut tree reads again up to ax.searchMaxNodes.
   // A match in the first read is the first match in the full tree too.
-  async #lookup(match, options = {}) {
+  // A loop (expect, scrollTo) passes one `state` to every call: once a window
+  // has read as cut, later calls go straight to the deep read instead of
+  // paying for both each time. {deep: false} never reads past ax.maxNodes.
+  async #lookup(match, options = {}, state = {}) {
     if (options.maxNodes != null) {
       const { nodes } = await this.#records(options);
       return { nodes, hit: nodes.find(match) };
     }
     const ax = this.#ctx.config.ax;
-    let read = await this.#records({ ...options, maxNodes: ax.maxNodes });
-    let hit = read.nodes.find(match);
     const limit = searchLimit(ax);
-    if (!hit && read.truncated && limit > ax.maxNodes) {
+    let read = await this.#records({ ...options, maxNodes: state.cut ? limit : ax.maxNodes });
+    let hit = read.nodes.find(match);
+    if (!hit && read.truncated && !state.cut && state.deep !== false && limit > ax.maxNodes) {
+      state.cut = true;
       read = await this.#records({ ...options, maxNodes: limit });
       hit = read.nodes.find(match);
     }
@@ -573,8 +577,9 @@ export class App {
     const { timeout = 3000, gone = false, message, window } = options;
     const match = matcher(query);
     const started = Date.now();
+    const state = {};
     while (true) {
-      const { hit } = await this.#lookup(match, { window });
+      const { hit } = await this.#lookup(match, { window }, state);
       if (gone ? !hit : hit) return gone ? true : hit;
       const left = timeout - (Date.now() - started);
       if (left <= 0) break;
@@ -596,8 +601,9 @@ export class App {
     const match = matcher(query);
     const visible = (n) => n.frame && n.frame[3] > 0 && n.frame[1] >= 0 && n.frame[1] + n.frame[3] <= this.#view.height && n.frame[0] >= 0 && n.frame[0] < this.#view.width;
     let last = null;
+    const state = {};
     for (let step = 0; step <= max; step++) {
-      const { nodes: all, hit } = await this.#lookup(match, { window });
+      const { nodes: all, hit } = await this.#lookup(match, { window }, state);
       if (hit && visible(hit)) return hit;
       const area = (n) => (n.frame ? n.frame[2] * n.frame[3] : 0);
       const box = container != null ? all.find((n) => n.index === container) : all.filter((n) => /^(list|scroll area|table|outline|web area)$/.test(n.role)).sort((a, b) => area(b) - area(a))[0];
@@ -920,7 +926,9 @@ export class App {
   // no such menu is open or one of its items already has focus.
   async #focusOpenMenu(options) {
     try {
-      const { nodes, hit } = await this.#lookup((n) => n.role === "menu", { window: options.window });
+      // Runs before every background Escape, so it stays at one read of
+      // ax.maxNodes rather than paying for a deep read when no menu is open.
+      const { nodes, hit } = await this.#lookup((n) => n.role === "menu", { window: options.window }, { deep: false });
       if (!hit) return;
       const at = nodes.indexOf(hit);
       const items = [];

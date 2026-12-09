@@ -98,7 +98,7 @@ merged key by key; arrays and scalars replace the default.
 | `screenshot.maxPixels` | `1150000` | Pixel budget of a window image. |
 | `screenshot.format` | `"png"` | `png` or `jpeg`. |
 | `screenshot.quality` | `80` | JPEG quality as a percentage. Ignored for PNG. |
-| `ax.maxNodes` | `800` | Elements per `getAXState` read. |
+| `ax.maxNodes` | `800` | Elements per `getAXState` read, and the first read of a lookup such as `find`. |
 | `ax.searchMaxNodes` | `10000` | Elements `find`, `expect`, `scrollTo`, `text` and `nodes` may read. They are not printed, so they reach past `ax.maxNodes`. |
 | `ax.maxDepth` | `40` | Tree depth per read. |
 | `ax.maxTextLength` | `160` | Longest label or value kept, in characters. |
