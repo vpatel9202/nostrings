@@ -859,7 +859,7 @@ export async function runMacSmoke({ keep = false, foreground = true } = {}) {
     await check("SwiftUI slider", `await fx.performSecondaryAction((await sf({role: "slider"})).index, "Increment")`, "swiftui.slider", (e) => e.value === 4);
     await check("SwiftUI stepper", `await fx.performSecondaryAction((await sf({role: "stepper"})).index, "Increment")`, "swiftui.stepper", (e) => e.value === 2);
     await check("SwiftUI menu", `await fx.select((await sf({role: "menu button", label: "More Actions"})).index, "Archive")`, "swiftui.menu", (e) => e.item === "Archive");
-    await check("SwiftUI custom action: listed and run by name", `const row = (await fx.nodes(SW)).find((n) => n.label === "Cherry" || n.value === "Cherry"); if (!row?.actions.includes("Archive")) throw new Error("no Archive action on Cherry: " + JSON.stringify(row)); await fx.performSecondaryAction(row.index, "Archive")`, "swiftui.rowaction", (e) => e.item === "Cherry");
+    await check("SwiftUI custom action: listed and run by name", `const rows = (await fx.nodes(SW)).filter((n) => n.actions.includes("Archive")); if (rows.length !== 3) throw new Error("expected Archive on 3 rows, got " + rows.length); await fx.performSecondaryAction(rows[2].index, "Archive")`, "swiftui.rowaction", (e) => e.item === "Cherry");
     await check("SwiftUI list row", `await fx.click((await sf({role: "text", value: "Banana"})).index)`, "swiftui.list", (e) => e.item === "Banana");
     await check("SwiftUI button", `await fx.click((await sf({role: "button", label: "Place Order"})).index)`, "swiftui.button", (e) => e.flavor === "Caramel" && e.name === "Zoë");
     await run(`await fx.window(SW.window).close()`);
