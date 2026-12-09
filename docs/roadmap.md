@@ -46,8 +46,9 @@ notices, and quieter lines. Still planned (S is small, M is medium):
 
 Not doing (backfires):
 
-- An automatic read after every action: it adds tokens to calls that did not
-  need a read.
+- An automatic printed read after every action: it adds tokens to calls that
+  did not need a read. (The no-effect check reads silently and prints one
+  line only when nothing changed.)
 - Aggressive pruning: the agent loses elements it needs and spends a round
   trip finding them.
 - Diffs that show only changed attributes: they are harder to read and the

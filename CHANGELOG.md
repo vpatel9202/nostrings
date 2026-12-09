@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- No-effect notice: after a `click`, `rightClick`, `typeText` or `setValue`,
+  nostrings reads the window again without printing it and compares it with
+  the last read. If nothing changed (checked twice, 300 ms apart), one line
+  says `(no visible change: ...)`, so an agent does not assume a dropped
+  click worked. `app.lastEffect` is `"changed"`, `"none"` or `null`, and
+  `actions.log` gets a `noEffect` line. It runs only after a plain read or
+  an earlier check, skips double clicks, text-field clicks, password fields
+  and drawn screens, and costs one silent tree read per checked action.
+  `"effectCheck": false` turns it off. Same check on macOS and Android;
+  unit-tested with fake backends, the `smoke --macos` check is not yet run
+  on a Mac.
+
 - Config typos are no longer ignored. A word setting outside its choices
   (`"input": "fg"`, `"screenshot": {"format": "jpg"}`, `androidScreen`) or a
   value of the wrong type or out of range (`"cursor": "false"`,
