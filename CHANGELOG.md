@@ -5,7 +5,8 @@
 - `find`, `expect`, `scrollTo` and `menuExtra` throw on a query key they do
   not know, with a did-you-mean hint, instead of ignoring it: `{lable: "Save"}`
   used to match every element, so `expect` passed on the wrong one. A script
-  that relied on an ignored key now fails at that call.
+  that relied on an ignored key now fails at that call. A flag such as
+  `focused` must be `true` or `false`: `{focused: "true"}` matched nothing.
 - Breaking: `phone.callAppFunction()` `timeout` is now in milliseconds like every
   other timeout (default 30000, at most 300000; it was seconds). A value that
   is not a positive number or is over the cap is refused with `bad_request`

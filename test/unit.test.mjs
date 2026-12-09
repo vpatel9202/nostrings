@@ -491,6 +491,10 @@ test("app.find, app.nodes and app.text return data and print nothing", async () 
   await assert.rejects(app.find({ enabled: true }), /did you mean disabled: false\?/);
   await assert.rejects(app.scrollTo({ xyzzy: 1 }), /^Error: Unknown query key: xyzzy\. A query takes role, label/);
   await assert.rejects(app.find(42), /A query is a string, a RegExp or an object, not number/);
+  await assert.rejects(app.find({ constructor: 1 }), /^Error: Unknown query key: constructor\. A query/);
+  await assert.rejects(app.find({ is: 1, kind: "button", vlaue: "x" }), /Unknown query keys: is, kind \(did you mean role\?\), vlaue \(did you mean value\?\)\./);
+  await assert.rejects(app.find({ focused: "true" }), /Query flag focused takes true or false, not "true"/);
+  assert.equal((await app.find({ label: undefined, focused: null })).index, 1); // unset keys still match anything
   assert.equal(printed.length, 1); // none of them read the window
 });
 
