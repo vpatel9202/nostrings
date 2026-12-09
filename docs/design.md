@@ -219,7 +219,10 @@ the user's frontmost app keeps focus and the real cursor never moves.
   can also take it late, after the action has returned (a Firefox report of
   2026-11-23 described this; it did not reproduce on 2026-11-24). So the
   helper keeps watching for 2.5 s after the action returns (an NSWorkspace
-  activation observer) and restores once, unless the user's own input
+  activation observer) and restores once (it sets the user's app frontmost,
+  then for about 300 ms reads frontmost through Accessibility and sets it
+  again whenever the user's app is not in front, since one set can lose to an
+  activation still in progress), unless the user's own input
   explains the switch (a mouse press in the last second, or a modifier
   change such as Cmd+Tab); that "left alone" branch has not been exercised
   by a test. Bringing an app forward on purpose ends the watch. The next
