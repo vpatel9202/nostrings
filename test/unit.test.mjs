@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
-import { App, choosePathTiming, filePanel, findWindow, pickWindow } from "../src/api.mjs";
+import { App, choosePathTiming, effectFingerprint, filePanel, findWindow, pickWindow } from "../src/api.mjs";
 import { diffTrees, formatTree, nodeRecord } from "../src/axformat.mjs";
 import { toImage, toScreen, viewFor } from "../src/geometry.mjs";
 import { parseChord, parseKeys } from "../src/keys.mjs";
@@ -2006,4 +2006,204 @@ test("getScreenshot refuses a format or quality typo before calling the backend"
   await assert.rejects(app.getScreenshot({ quality: 150 }), /quality is a number from 0 to 100/);
   // null means "use the config default", as before.
   await assert.rejects(app.getScreenshot({ format: null, quality: null }), /unexpected screenshot/);
+});
+
+// A macOS app whose OK button counts presses, unless `drop` is set (a dropped
+// click); its text field takes typed text. Records calls and printed lines.
+function effectApp({ drop = false, effectCheck, nodes: extra, truncated = false, abort } = {}) {
+  const state = { count: 0, name: "", drop, late: false, hitRole: "AXButton" };
+  const calls = [];
+  const printed = [];
+  const logged = [];
+  const nodes = () =>
+    extra ?? [
+      { i: 0, d: 0, role: "AXWindow", title: "Counter", frame: [0, 0, 200, 300] },
+      { i: 1, d: 1, role: "AXStaticText", value: `Count: ${state.count}`, frame: [10, 10, 100, 20] },
+      { i: 2, d: 1, role: "AXButton", title: "OK", actions: ["AXPress"], frame: [10, 40, 80, 20] },
+      { i: 3, d: 1, role: "AXTextField", desc: "Name", value: state.name, settable: true, focused: true, frame: [10, 70, 100, 20] },
+    ];
+  const ctx = {
+    cell: 1,
+    config: { effectCheck, input: "foreground", cursor: false, log: { text: false }, screenshot: { maxLongSide: 1568, maxPixels: 1_150_000 }, ax: { maxNodes: 800, maxDepth: 40, maxTextLength: 160 } },
+    checkAbort() {},
+    log: (entry) => logged.push(entry),
+    async settle() {},
+    out: { text: (t) => printed.push(t) },
+    backend: {
+      platform: "macos",
+      async request(method, params) {
+        calls.push(method);
+        if (method === "windows") return [{ index: 0, windowId: 7, frame: [0, 0, 200, 300], scale: 2, title: "Counter", focused: true }];
+        if (method === "axTree") {
+          if (state.late) { state.late = false; state.count += 1; }
+          if (abort?.armed) throw Object.assign(new Error("stopped by user"), { name: "Stopped" });
+          return { window: { title: "Counter", windowId: 7 }, nodes: nodes(), truncated };
+        }
+        if (method === "elementFrame") return { frame: nodes().find((n) => n.i === params.index)?.frame ?? [150, 250, 20, 20] };
+        if (method === "hitTest") return { index: 2, role: state.hitRole, actions: ["AXPress"] };
+        if (method === "actionNames") return { actions: ["AXPress"] };
+        if (method === "performAction") { if (abort) abort.armed = true; if (!state.drop) state.count += 1; return {}; }
+        if (method === "click") return {};
+        if (method === "activate" || method === "isActive") return { active: true };
+        if (method === "type") { if (!state.drop) state.name += params.text; return {}; }
+        if (method === "setValue") { if (!state.drop) state.name = params.value; return {}; }
+        if (method === "keys") { state.count = 0; return {}; }
+        throw new Error(`unexpected ${method}`);
+      },
+    },
+  };
+  return { app: new App(ctx, { name: "Counter", pid: 1 }), state, calls, printed, logged };
+}
+
+const noEffect = (printed) => printed.filter((t) => t.startsWith("(no visible change"));
+
+test("a click that changes the window prints nothing extra and sets lastEffect", async () => {
+  const { app, printed } = effectApp();
+  await app.getAXState();
+  printed.length = 0;
+  await app.click(2);
+  assert.deepEqual(noEffect(printed), []);
+  assert.equal(app.lastEffect, "changed");
+  // The check's read is the next baseline: a second click is checked too.
+  await app.click(2);
+  assert.equal(app.lastEffect, "changed");
+});
+
+test("a dropped click, typeText or setValue prints one notice and logs it", async () => {
+  const { app, printed, logged } = effectApp({ drop: true });
+  await app.getAXState();
+  await app.click(2);
+  assert.equal(app.lastEffect, "none");
+  assert.equal(noEffect(printed).length, 1);
+  assert.match(noEffect(printed)[0], /Counter's window "Counter" reads the same after click #2/);
+  assert.deepEqual(logged.at(-1), { app: "Counter", action: "noEffect", of: "click", target: "#2" });
+  await app.typeText("hi");
+  assert.equal(app.lastEffect, "none");
+  await app.setValue(3, "x");
+  assert.equal(app.lastEffect, "none");
+  assert.equal(noEffect(printed).length, 3);
+});
+
+test("an app that updates late is looked at again before the notice", async () => {
+  const { app, state, printed } = effectApp({ drop: true });
+  await app.getAXState();
+  // The first look after the click sees the old tree; the change lands
+  // (armed 100 ms in) before the second look, 300 ms later.
+  const click = app.click(2);
+  setTimeout(() => { state.late = true; }, 100);
+  await click;
+  assert.equal(app.lastEffect, "changed");
+  assert.deepEqual(noEffect(printed), []);
+});
+
+test("the effect check needs a read first and adds no read when there was none", async () => {
+  const { app, calls, printed } = effectApp({ drop: true });
+  await app.click(2);
+  assert.equal(app.lastEffect, null);
+  assert.ok(!calls.includes("axTree"), calls.join());
+  assert.deepEqual(noEffect(printed), []);
+});
+
+test("another action between the read and a click drops the baseline", async () => {
+  // pressKey resets the counter (a change the check never saw); the click
+  // then brings it back to what the read showed, which is not "no effect".
+  const { app, state, printed } = effectApp();
+  state.count = 0;
+  await app.getAXState();
+  state.count = 0;
+  await app.pressKey("Escape");
+  await app.click(2);
+  assert.equal(app.lastEffect, null);
+  assert.deepEqual(noEffect(printed), []);
+});
+
+test("no effect check for text-field clicks, double clicks, drawn screens, secure fields, or effectCheck: false", async () => {
+  {
+    const { app, state, printed } = effectApp({ drop: true });
+    await app.getAXState();
+    state.hitRole = "AXTextField";
+    await app.click([20, 150]);
+    state.hitRole = "AXButton";
+    await app.doubleClick(2);
+    assert.equal(app.lastEffect, null);
+    assert.deepEqual(noEffect(printed), []);
+  }
+  {
+    const { app, printed } = effectApp({ drop: true, effectCheck: false });
+    await app.getAXState();
+    await app.click(2);
+    assert.equal(app.lastEffect, null);
+    assert.deepEqual(noEffect(printed), []);
+  }
+  {
+    const nodes = [{ i: 0, d: 0, role: "AXWindow", title: "Canvas", frame: [0, 0, 200, 300] }, { i: 2, d: 1, role: "AXButton", title: "OK", frame: [10, 40, 80, 20] }];
+    const { app, printed } = effectApp({ drop: true, nodes });
+    await app.getAXState();
+    await app.click(2);
+    assert.deepEqual(noEffect(printed), []);
+  }
+  {
+    const nodes = [{ i: 0, d: 0, role: "AXWindow", title: "Login", frame: [0, 0, 200, 300] }, { i: 1, d: 1, role: "AXStaticText", value: "Password" }, { i: 2, d: 1, role: "AXSecureTextField", focused: true, frame: [10, 40, 80, 20] }];
+    const { app, printed } = effectApp({ drop: true, nodes });
+    await app.getAXState();
+    await app.typeText("secret");
+    assert.deepEqual(noEffect(printed), []);
+  }
+});
+
+test("effectFingerprint sees window titles and opened windows, not frames", () => {
+  const tree = (title, value) => ({ window: { title, windowId: 7 }, nodes: [{ i: 0, d: 0, role: "AXWindow", title, frame: [0, 0, 10, 10] }, { i: 1, d: 1, role: "AXStaticText", value, frame: [1, 1, 5, 5] }] });
+  const w = [{ windowId: 7, title: "A" }];
+  const base = effectFingerprint(w, tree("A", "1"), 7).fp;
+  assert.equal(effectFingerprint(w, { ...tree("A", "1"), nodes: tree("A", "1").nodes.map((n) => ({ ...n, frame: [9, 9, 9, 9] })) }, 7).fp, base);
+  assert.notEqual(effectFingerprint(w, tree("A", "2"), 7).fp, base);
+  assert.notEqual(effectFingerprint(w, tree("B", "1"), 7).fp, base);
+  assert.notEqual(effectFingerprint([...w, { windowId: 8, title: "Dialog" }], tree("A", "1"), 7).fp, base);
+});
+
+test("no effect check on truncated trees, cut long text, elements outside the read, or an old baseline", async () => {
+  {
+    const { app, printed } = effectApp({ drop: true, truncated: true });
+    await app.getAXState();
+    await app.click(2);
+    assert.equal(app.lastEffect, null);
+    assert.deepEqual(noEffect(printed), []);
+  }
+  {
+    const long = "x".repeat(160) + "…";
+    const nodes = [{ i: 0, d: 0, role: "AXWindow", title: "Doc", frame: [0, 0, 200, 300] }, { i: 1, d: 1, role: "AXStaticText", value: "Doc" }, { i: 3, d: 1, role: "AXTextArea", value: long, focused: true, frame: [10, 70, 100, 20] }];
+    const { app, printed } = effectApp({ drop: true, nodes });
+    await app.getAXState();
+    await app.typeText("more");
+    await app.getAXState({ emit: false });
+    await app.setValue(3, "y");
+    assert.deepEqual(noEffect(printed), []);
+  }
+  {
+    const { app, printed } = effectApp({ drop: true });
+    await app.getAXState();
+    await app.click(42); // not in the window the baseline read
+    assert.equal(app.lastEffect, null);
+    assert.deepEqual(noEffect(printed), []);
+  }
+  {
+    const { app, printed } = effectApp({ drop: true });
+    const realNow = Date.now;
+    try {
+      await app.getAXState();
+      Date.now = () => realNow() + 61_000;
+      await app.click(2);
+    } finally {
+      Date.now = realNow;
+    }
+    assert.equal(app.lastEffect, null);
+    assert.deepEqual(noEffect(printed), []);
+  }
+});
+
+test("a stop during the effect check stops the action", async () => {
+  const abort = { armed: false };
+  const { app } = effectApp({ abort });
+  await app.getAXState();
+  await assert.rejects(app.click(2), (e) => e.name === "Stopped");
 });

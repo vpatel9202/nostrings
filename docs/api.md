@@ -206,6 +206,31 @@ windows).
   background, which only accessibility reaches. A click on a menu item waits
   for the menu to close. `modifiers` is a list such as `["shift"]`.
 - `app.doubleClick(target)`, `app.rightClick(target)`.
+- **No-effect notice.** After `click`, `rightClick`, `typeText` or `setValue`,
+  nostrings reads the window again silently and compares it with the last
+  read: the window's tree as a read prints it, its title, and the app's
+  windows. If they are the same, it looks once more after 300 ms (for apps
+  that update late), then prints one line:
+  `(no visible change: Fixture's window "Nostrings Fixture" reads the same after click #12 as before it. ...)`.
+  The input may have been dropped, or it changed something a read doesn't
+  show (a sound, another app, the caret). A change prints nothing extra.
+  `app.lastEffect` is `"changed"`, `"none"`, or `null` when the action was
+  not checked, and `actions.log` records a `noEffect` line. The check needs
+  a baseline: a plain `getAXState()` (printed or `{emit: false}`) or the
+  previous check, at most 60 s old. Any other action of this handle in
+  between (`pressKey`, `scroll`, a menu) drops the baseline, so the next
+  click is not checked; a script that never reads pays nothing. Not
+  checked: double clicks; clicks on text fields, web areas (they place the
+  caret, which a read doesn't show) or menu bar items; an element index
+  that the baseline read didn't hold (another window); typing into a
+  password field or into a field whose text a read cuts at
+  `ax.maxTextLength`; trees cut at `ax.maxNodes`; drawn screens (two
+  elements or fewer). `"changed"` means the window differs from the
+  baseline, which input from elsewhere (the user, another handle) can cause
+  too. It costs one silent tree read per checked action, two when nothing
+  changed; the latency has not been measured. `"effectCheck": false` in the
+  config turns it off. Unit-tested with fake backends; the `smoke --macos`
+  check and Android have not been run yet.
 - `app.pressKey(keys, {repeat})`. xdotool syntax: `Return`, `Tab`, `Escape`,
   `BackSpace`, `Delete`, `Up`, `Page_Down`, `F5`, `super+a`, `shift+Tab`,
   `super+c` (super is Cmd on macOS). Select all is `super+a` on macOS, where
