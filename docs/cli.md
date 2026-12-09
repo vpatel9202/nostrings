@@ -141,6 +141,7 @@ setting from another nostrings version does not stop every session.
 | `effectCheck` | `true` | After a click, `typeText` or `setValue`, read the window again silently and print one line if it reads the same as at the last read. `false` skips that read. See "No-effect notice" in `api.md`. |
 | `androidScreen` | unset | `phone`: Android apps run on the phone's own screen instead of a hidden one (Android 14+). `hidden` is the same as unset. |
 | `androidSettleMs` | unset | A fixed pause after each Android action, in milliseconds, instead of waiting for the app to go quiet. |
+| `secrets` | unset | Named passwords and tokens that `app.typeSecret(name)` types without the agent seeing them: `{"github": {"env": "GITHUB_TOKEN", "apps": ["com.apple.Safari"]}}` or `{"keychain": {"service": "nostrings", "account": "github"}, ...}`. `apps` is required; `"anyField": true` also allows non-password fields. See `SECURITY.md#secrets`. |
 
 `screenshot.maxLongSide` and `maxPixels` set the image scale; see "Coordinates
 and images" in `design.md`. Check order for each app: `deny`, `allow`, the

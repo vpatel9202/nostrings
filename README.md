@@ -265,6 +265,13 @@ Monitoring. On Android, apps and screens that can move money, read messages
 or codes, or change settings ask first in the same way, and so does reading
 notifications. Every action is logged to `~/.nostrings/actions.log`.
 
+Passwords and tokens never have to pass through the model: name them once
+in the config (from an environment variable or the macOS Keychain, with the
+apps they may go to) and the agent types them with `app.typeSecret("github")`.
+The value goes only into a password field of a listed app and is scrubbed
+from every read, error, and log line; limits (short secrets, browsers) and
+what has been tested are in [SECURITY.md](SECURITY.md#secrets).
+
 An approved app is approved for everything in it: allowing a browser lets the
 agent use every site you are signed in to. nostrings does not screen page
 content for prompt injection. Treat it like giving someone remote control of
@@ -327,6 +334,7 @@ Everything else is public API. No OpenAI, Anthropic, or other vendor binaries.
 - `app.click(target)`, `doubleClick`, `rightClick`, `scroll`, `scrollTo`,
   `drag`, `setValue`, `focus`, `selectText`, `menu(["File", "Export…"])`.
 - `app.pressKey("ctrl+a")` uses xdotool names (`super` is Cmd). `app.typeText("text\n")`.
+  `app.typeSecret("github")` types a configured password the model never sees.
 - A click, `typeText` or `setValue` that leaves the window as it was prints
   `(no visible change: ...)`; `app.lastEffect` is `"changed"`, `"none"` or `null`.
 - `app.getScreenshot()` is the only way to get an image; `app.ocr()` reads

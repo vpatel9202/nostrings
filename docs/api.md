@@ -244,6 +244,18 @@ windows).
   lands as given (`lastRoute` starts with `ax-insert`); it fails with
   `exact_unavailable` when no text element has focus. Click or `focus()` the
   field first. `setValue` also sets text exactly, replacing the whole value.
+- `app.typeSecret(name, {exact})` types a password or token the user named
+  under `secrets` in `~/.nostrings/config.json`, without its value passing
+  through your script or your context: the host reads it from an environment
+  variable or the macOS Keychain and types it. Click or `focus()` the
+  password field first. By default it goes only into a password field (Mac
+  `AXSecureTextField`, Android password input) of an app listed for that
+  secret; anything else fails with `not_secure_field` or `denied` and types
+  nothing. On Android it replaces the field's text. The value is replaced by `[secret <name>]` in every read, OCR
+  result, error and log line. If no secret fits, ask the user to add one
+  (see SECURITY.md#secrets); do not ask them to paste the password to you.
+  `{exact: true}` (macOS) inserts through accessibility as `typeText` does;
+  password fields may refuse it (`exact_unavailable`).
 - `app.scroll(target, dy = 3, {dx, foreground, window})` or
   `app.scroll(target, {dy, dx, foreground, window})`. Positive `dy` scrolls
   down, in lines (not pixels), at most 500 per axis per call; larger amounts

@@ -86,7 +86,7 @@ it changes what an agent can do, and cost.
 |---|---|---|---|
 | 1 | iOS Simulator through Simulator.app's accessibility tree (spike) | P2 | mobile-mcp, Maestro, appium-mcp, ios-simulator-mcp, Leap, Midscene, Droidrun, Claude Desktop |
 | 2 | Report when an action had no visible effect (done: no-effect notice, `app.lastEffect`) | P2 | computer-use-mcp |
-| 3 | Type a secret the model never sees | P2 | agent-desktop, munim, computer-use-mcp (gate) |
+| 3 | Type a secret the model never sees (done: `app.typeSecret`, Mac check pending) | P2 | agent-desktop, munim, computer-use-mcp (gate) |
 | 4 | Errors say whether a retry is safe | P2 | agent-desktop |
 | 5 | Windows backend (epic: largest cost on the list) | P2 | agent-desktop, cua, Codex, Windows-MCP, Terminator, UFO, munim |
 | 6 | Record a window to video or GIF during a script | P3 | mobile-mcp, ios-simulator-mcp, appium-mcp, native-devtools-mcp, cua |

@@ -1099,6 +1099,22 @@ export class App {
     return this.#act("typeText", detail, () => this.#deliver("type", { text }, options), text ? { window: options.window } : null);
   }
 
+  // Types a secret named in the config's `secrets` without it passing
+  // through this script: the runner sends the name, the broker reads the
+  // value (env or Keychain) and the backend types it only into a password
+  // field of an app listed for that secret. Replies have it scrubbed out.
+  async typeSecret(name, options = {}) {
+    if (typeof name !== "string" || !name) throw new TypeError("typeSecret expects a secret name (a key of \"secrets\" in the config)");
+    if (options.exact === true) {
+      if (this.platform !== "macos") throw new Error("typeSecret(name, {exact: true}) is for macOS apps; Android typing is already exact");
+      return this.#act("typeSecret", { secret: name, exact: true }, async () => {
+        await this.#deliver("insertText", { secret: name }, options);
+        this.lastRoute = `ax-insert (${this.lastRoute})`;
+      });
+    }
+    return this.#act("typeSecret", { secret: name }, () => this.#deliver("type", { secret: name }, options));
+  }
+
   async scroll(target, amount = 3, options = {}) {
     // `scroll(t, 3, {dx})`, `scroll(t, {dy, dx})` and `scroll(t, {dy, dx, foreground, window})`:
     // in the object form every key but dy and dx is an option, and a third
