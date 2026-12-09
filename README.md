@@ -65,6 +65,10 @@ await clock.getAXState();
 - **Background by default.** Keys, clicks, drags and scrolls reach the app
   while you keep working in another one. On Android 14+ apps run on a hidden
   screen, so the phone's own screen is left alone.
+- **Says when a click did nothing.** After a click, `typeText` or `setValue`,
+  nostrings compares the window with the last read. If nothing changed, one
+  line says so, so the agent does not assume the step worked. A change prints
+  nothing extra. (New; unit-tested, not yet run on a Mac or phone.)
 - **Hidden actions, one call.** Row actions that apps tuck behind swipes and
   hover buttons (archive, flag, delete) are accessibility actions. Reads list
   them by name and `app.performSecondaryAction(i, "Archive")` runs them, with
@@ -331,6 +335,8 @@ Everything else is public API. No OpenAI, Anthropic, or other vendor binaries.
   `drag`, `setValue`, `focus`, `selectText`, `menu(["File", "Export…"])`.
 - `app.pressKey("ctrl+a")` uses xdotool names (`super` is Cmd). `app.typeText("text\n")`.
   `app.typeSecret("github")` types a configured password the model never sees.
+- A click, `typeText` or `setValue` that leaves the window as it was prints
+  `(no visible change: ...)`; `app.lastEffect` is `"changed"`, `"none"` or `null`.
 - `app.getScreenshot()` is the only way to get an image; `app.ocr()` reads
   text from screens the tree cannot describe.
 - `ui.scripts.save / list / run` for saved scripts; `ui.clipboard`,

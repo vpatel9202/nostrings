@@ -35,7 +35,10 @@ The loop:
    "OK"}); await app.click(ok.index)`. `app.text(i)` gives a field's full text, and `app.scrollTo(query)` scrolls a
    list until the element shows. Check steps in the same call with
    `await app.expect({label: "Saved"})`; it stops the call and shows the
-   window if the check fails.
+   window if the check fails. A line `(no visible change: ...)` after a click
+   or typing means the window reads as it did before: the input may not have
+   landed. Read and retry another way (another element, `{foreground: true}`)
+   instead of moving on.
 4. When the tree is empty or nearly so (a read shows one or two elements:
    remote desktops, virtual machines, canvases, games), the screen is drawn, not
    described. Use `app.ocr()`: text lines with `@x,y wxh` frames you can click

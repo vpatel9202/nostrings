@@ -86,6 +86,36 @@ function hashImage(data) {
   return createHash("sha1").update(data).digest("hex");
 }
 
+// Backend requests that only read. Any other request may change the app, so
+// it drops the fingerprint the next action's effect check compares against.
+const READ_METHODS = new Set(["windows", "otherSpaceWindows", "axTree", "actionNames", "hitTest", "elementFrame", "screenshot", "screenCapture", "ocr", "waitQuiet", "waitEvent", "isActive", "menus"]);
+
+// Roles where a click only places the caret or takes focus, which a read
+// does not show: the effect check says nothing about clicks on them.
+const TEXT_INPUT_ROLES = new Set(["AXTextField", "AXTextArea", "AXComboBox", "AXSecureTextField", "AXSearchField", "AXWebArea", "AXMenuBarItem"]);
+// (A menu bar item opens a menu outside the window, which the check's read
+// leaves out, so it is skipped with the text inputs.)
+
+// A baseline older than this is not compared: the app or the user may have
+// changed the window and changed it back since.
+const EFFECT_BASELINE_MS = 60_000;
+
+// What the effect check compares before and after an action: the app's
+// windows (ids and titles) and the target window's tree as a read prints it,
+// hashed. `small` marks a drawn screen (two elements or fewer) and
+// `truncated` a tree cut at maxNodes, where the tree can't show every
+// change; `secure` a focused password field, whose value a read may not
+// show; `cut` the indices whose text was cut at maxText ("…"), where typing
+// at the end changes nothing a read shows; `indices` what the tree holds.
+export function effectFingerprint(windows, tree, key) {
+  const sig = (windows ?? []).map((w) => `${w.windowId ?? w.index}:${w.title ?? ""}`).join("|");
+  const fp = createHash("sha1").update(`${sig}\n${tree.window?.title ?? ""}\n${formatTree(tree.nodes).join("\n")}`).digest("hex");
+  const secure = tree.nodes.some((n) => n.focused && (n.role === "AXSecureTextField" || n.subrole === "AXSecureTextField"));
+  const cut = new Set(tree.nodes.filter((n) => typeof n.value === "string" && n.value.endsWith("…")).map((n) => n.i));
+  const focusedCut = tree.nodes.some((n) => n.focused && cut.has(n.i));
+  return { key, fp, at: Date.now(), small: tree.nodes.length <= 2, truncated: tree.truncated === true, secure, cut, focusedCut, indices: new Set(tree.nodes.map((n) => n.i)), title: tree.window?.title ?? "" };
+}
+
 // A repeat OCR of the same window prints only text that is new, and how much
 // is gone, the way reads print tree diffs. Lines are `"text" @x,y wxh`. Same
 // text within 2 px counts as unchanged (OCR jitter). After a scroll, text that
@@ -210,6 +240,10 @@ export class App {
   #opened = false; // Android: opened on its screen at least once this session
   #knownWindows = null; // macOS: window ids at the last read, for open/close notices
   #notice = "";
+  #windowList = null; // the windows the last view refresh saw
+  // Fingerprint of the window at the last plain read or effect check; null
+  // once anything may have changed the app (see READ_METHODS).
+  #seen = null;
 
   // `backend` is the host's (ctx.backend) or a device's; `pid` is whatever
   // handle that backend gave the app (a number on macOS, a package on Android).
@@ -224,6 +258,9 @@ export class App {
     this.foreground = false;
     // How the last input reached the app: accessibility, background, or foreground.
     this.lastRoute = null;
+    // Whether the last click, typeText or setValue changed what a read shows:
+    // "changed", "none", or null when it was not checked (see #checkEffect).
+    this.lastEffect = null;
   }
 
   toString() {
@@ -251,6 +288,7 @@ export class App {
   async #call(method, params = {}) {
     this.#ctx.checkAbort();
     const screen = this.platform === "android" ? { screen: this.screen } : {};
+    if (!READ_METHODS.has(method)) this.#seen = null;
     try {
       const result = await this.#backend.request(method, { pid: this.pid, ...screen, ...params });
       if (method === "activate") this.#opened = true;
@@ -275,9 +313,15 @@ export class App {
   // writes no action-log line: the broker logs each backend request once,
   // with the route the backend reported (see Broker#hostCall), so the log
   // has one writer and one source for the route.
-  async #act(action, detail, fn) {
+  // `check` (click, typeText, setValue) asks for the effect check: if the
+  // window looks the same afterwards as at the last read, one line says so.
+  // fn may set check.skip when the action has no effect a read would show.
+  async #act(action, detail, fn, check = null) {
     this.#ctx.checkAbort();
     this.lastRoute = null;
+    this.lastEffect = null;
+    const before = this.#seen;
+    this.#seen = null;
     const result = await fn();
     await this.#ctx.settle();
     // Android UI animates most changes; a read right after an action would
@@ -288,7 +332,53 @@ export class App {
       if (fixed != null) await new Promise((r) => setTimeout(r, fixed));
       else await this.#call("waitQuiet", { quiet: 150, max: 1500 }).catch(() => new Promise((r) => setTimeout(r, 300)));
     }
+    if (check && before) await this.#checkEffect(action, detail, before, check);
     return result;
+  }
+
+  // Compares the window after an action with the last read, without
+  // printing anything. It runs only when a read (or an earlier check) since
+  // the last other action left a fingerprint, so a script that never reads
+  // pays nothing. An unchanged window is looked at once more after 300 ms,
+  // for apps that update late, before the notice is printed.
+  async #checkEffect(action, detail, before, check) {
+    if (this.#ctx.config.effectCheck === false || check.skip || before.small || before.truncated) return;
+    if (Date.now() - before.at > EFFECT_BASELINE_MS) return;
+    // An element the baseline doesn't hold (another window, the menu bar)
+    // can change without this window changing.
+    if (check.index != null && !before.indices.has(check.index)) return;
+    if (action === "typeText" && (before.secure || before.focusedCut)) return;
+    if (action === "setValue" && before.cut.has(check.index)) return;
+    let after;
+    for (const wait of [0, 300]) {
+      if (wait) await new Promise((r) => setTimeout(r, wait));
+      try {
+        after = await this.#effectState(check.window);
+      } catch (error) {
+        if (error?.name === "Stopped" || error?.code === "stopped") throw error;
+        return; // the app closed or stopped answering: nothing to compare
+      }
+      if (after.truncated) return;
+      if (after.key !== before.key || after.fp !== before.fp) {
+        this.lastEffect = "changed";
+        this.#seen = after;
+        return;
+      }
+    }
+    this.#seen = after;
+    this.lastEffect = "none";
+    this.#ctx.log?.({ app: this.bundleId ?? this.name, action: "noEffect", of: action, ...(detail.target ? { target: detail.target } : {}) });
+    const what = detail.target ? `${action} ${detail.target}` : action;
+    this.#ctx.out.text(`(no visible change: ${this.name}'s window "${after.title}" reads the same after ${what} as before it. The input may have been dropped, or it changed something a read doesn't show; check with a read or app.expect() before assuming it worked.)`);
+  }
+
+  // The fingerprint the effect check compares: the same window and limits as
+  // a plain getAXState().
+  async #effectState(window) {
+    const view = await this.#refreshView(window);
+    const ax = this.#ctx.config.ax;
+    const tree = await this.#call("axTree", { window: view.window, maxNodes: ax.maxNodes, maxDepth: ax.maxDepth, maxText: ax.maxTextLength, menus: false, keyboard: false });
+    return effectFingerprint(this.#windowList, tree, tree.window?.windowId ?? view.windowId ?? `#${view.window}`);
   }
 
   // macOS: {guard: true} asks the helper to keep the user's frontmost app in
@@ -323,6 +413,7 @@ export class App {
   // read when the window size has not changed, so earlier coordinates stay valid.
   async #refreshView(window) {
     const windows = await this.#call("windows");
+    this.#windowList = windows;
     if (windows.length === 0) {
       // Without Accessibility every app looks windowless; say which it is.
       const { accessibility } = await this.#backend.request("permissions", {});
@@ -427,6 +518,10 @@ export class App {
     const base = fold(formatTree(outline.nodes));
     const lines = frames ? fold(formatTree(outline.nodes, { toImage: (f) => toImage(view, f) })) : base;
     const windowKey = tree.window.windowId ?? view.windowId ?? `#${view.window}`;
+    // A plain read is what the next action's effect check compares against.
+    if (!hasRoot && !menus && options.keyboard !== true && options.maxNodes == null && options.maxDepth == null) {
+      this.#seen = effectFingerprint(this.#windowList, tree, windowKey);
+    }
     const key = hasRoot ? `${windowKey}/root ${options.root}` : windowKey;
     const header = `${this.name} — window ${view.window} "${tree.window.title}"${hasRoot ? ` — under element ${options.root}` : ""} — image ${view.width}x${view.height}${view.note ?? ""}`;
     const last = disableDiffing ? undefined : this.#lastTrees.get(key);
@@ -826,12 +921,15 @@ export class App {
     const { button = "left", count = 1, modifiers = [] } = options;
     const modList = [].concat(modifiers);
     const mods = modList.length ? parseKeys(`${modList.join("+")}+a`)[0].mods : [];
+    // Double clicks select text, which a read doesn't show: not checked.
+    const check = count === 1 ? { window: options.window, index: Number.isInteger(target) ? target : null } : null;
     return this.#act("click", { target: describeTarget(target), button, count }, async () => {
       // A plain click on an index is pressed through accessibility, where
       // the element's place does not matter, so it skips the Android wait.
       const [x, y] = await this.#screenPoint(target, options.window, { settle: !(this.platform === "android" && Number.isInteger(target) && button === "left" && count === 1 && mods.length === 0) });
       const hit = await this.#call("hitTest", { x, y }).catch(() => null);
       const onMenu = hit?.role === "AXMenuItem";
+      if (check && TEXT_INPUT_ROLES.has(hit?.role)) check.skip = true;
       // A plain click on a pressable element: press it through accessibility,
       // which works in the background and cannot hit the wrong window. An open
       // menu is its own window that background pixel clicks never reach, so a
@@ -855,7 +953,7 @@ export class App {
         await this.#deliver("click", { x, y, button, count, mods }, options);
       }
       if (onMenu) await this.#waitForMenuClose(x, y);
-    });
+    }, check);
   }
 
   // A menu pick lands as the menu closes. Until then the next click hits the
@@ -996,9 +1094,9 @@ export class App {
       return this.#act("typeText", { ...detail, exact: true }, async () => {
         await this.#deliver("insertText", { text }, options);
         this.lastRoute = `ax-insert (${this.lastRoute})`;
-      });
+      }, text ? { window: options.window } : null);
     }
-    return this.#act("typeText", detail, () => this.#deliver("type", { text }, options));
+    return this.#act("typeText", detail, () => this.#deliver("type", { text }, options), text ? { window: options.window } : null);
   }
 
   // Types a secret named in the config's `secrets` without it passing
@@ -1380,7 +1478,7 @@ export class App {
   }
 
   async setValue(index, value) {
-    return this.#act("setValue", { target: `#${index}` }, async () => { this.#axRoute(await this.#call("setValue", { index, value, ...this.#guard() })); });
+    return this.#act("setValue", { target: `#${index}` }, async () => { this.#axRoute(await this.#call("setValue", { index, value, ...this.#guard() })); }, { index });
   }
 
   async focus(index) {

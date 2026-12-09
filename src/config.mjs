@@ -53,6 +53,9 @@ export const DEFAULTS = {
   cursor: true,
   // Pause after each action so the app can update before the next one.
   settleMs: 80,
+  // After a click, typeText or setValue, say so when the window reads the
+  // same as at the last read (the input may have been dropped).
+  effectCheck: true,
   screenshot: { maxLongSide: 1568, maxPixels: 1_150_000, format: "png", quality: 80 },
   // A read of more elements than outlineAbove prints an outline instead.
   ax: { maxNodes: 800, searchMaxNodes: 10_000, maxDepth: 40, maxTextLength: 160, outlineAbove: 250 },

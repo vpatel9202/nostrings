@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- No-effect notice: after a `click`, `rightClick`, `typeText` or `setValue`,
+  nostrings reads the window again without printing it and compares it with
+  the last read. If nothing changed (checked twice, 300 ms apart), one line
+  says `(no visible change: ...)`, so an agent does not assume a dropped
+  click worked. `app.lastEffect` is `"changed"`, `"none"` or `null`, and
+  `actions.log` gets a `noEffect` line. It runs only after a plain read or
+  an earlier check (at most 60 s old), skips cases a read can't show
+  (double clicks, text-field and web-area clicks, menu bar items, password
+  fields, text cut at `ax.maxTextLength`, truncated trees, drawn screens),
+  and costs one silent tree read per checked action. `"effectCheck": false`
+  turns it off. The JS code is shared by macOS and Android; unit-tested
+  with fake backends only, the `smoke --macos` check and Android are not
+  yet run.
 - `app.typeSecret(name)` types a password or token without it entering the
   agent's context. Secrets are named in the config under `secrets`, each
   read from an environment variable or the macOS Keychain and limited to the
