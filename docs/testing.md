@@ -460,7 +460,9 @@ window whose app activates itself a second later, with the frontmost app
 sampled every 50 ms for 3 s (any switch must be undone within 300 ms, the
 user's app must be in front at the end, and the next read must say focus was
 given back); a sheet; an alert; hide and unhide; each SwiftUI control in the fixture's
-SwiftUI window; then a check that the frontmost app never changed. The last checks use the foreground route on purpose: drop a file,
+SwiftUI window; the fixture's Hang for 10 Seconds menu item, after which a
+read must fail with `not_responding` within 4 s and work again once the app
+answers; then a check that the frontmost app never changed. The last checks use the foreground route on purpose: drop a file,
 hover, an open panel, a save panel, then a whole-screen screenshot, the
 window list, menu bar extras, full screen and Spaces (`other_space`, then
 `activate` and `restore`), a check that no modifier key is left held down,

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- A macOS app that is busy or hung (it doesn't answer Accessibility within
+  2 s) fails reads and actions with `not_responding` and a message naming
+  it, instead of `other_space`. A hung app looked windowless, so its
+  on-screen windows were reported as on another Space; one run spent 22
+  round trips on that wrong lead. The helper changed: run `nostrings setup`.
 - `find`, `expect`, `scrollTo` and `menuExtra` throw on a query key they do
   not know, with a did-you-mean hint, instead of ignoring it: `{lable: "Save"}`
   used to match every element, so `expect` passed on the wrong one. A script

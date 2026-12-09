@@ -19,6 +19,11 @@ jobs:
           node-version: ${{ matrix.node }}
       - run: npm ci
       - run: npm test
+      - name: Type-check the macOS helper and fixture
+        if: runner.os == 'macOS' && matrix.node == 22
+        run: |
+          xcrun swiftc -typecheck -swift-version 5 native/macos/NostringsHelper.swift
+          xcrun swiftc -typecheck -swift-version 5 native/macos/fixture/NostringsFixture.swift
   android-build:
     runs-on: ubuntu-latest
     steps:

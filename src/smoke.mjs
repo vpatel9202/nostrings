@@ -862,6 +862,14 @@ export async function runMacSmoke({ keep = false, foreground = true } = {}) {
     await check("SwiftUI list row", `await fx.click((await sf({role: "text", value: "Banana"})).index)`, "swiftui.list", (e) => e.item === "Banana");
     await check("SwiftUI button", `await fx.click((await sf({role: "button", label: "Place Order"})).index)`, "swiftui.button", (e) => e.flavor === "Caramel" && e.name === "Zoë");
     await run(`await fx.window(SW.window).close()`);
+    // A busy app (main thread blocked for 10 s) is reported as not responding,
+    // quickly, and not as a window on another Space (ns-twb).
+    await check("hang the app for 10 s (menu)", `await fx.menu("Fixture > Hang for 10 Seconds")`, "hang");
+    const hung = await run(`await sleep(800); const t = Date.now(); let code = "read"; try { await fx.getAXState({emit: false}); } catch (e) { code = e.code; } code + " " + (Date.now() - t) + " ms"`);
+    const hungMs = Number(/(\d+) ms/.exec(hung.text)?.[1] ?? Infinity);
+    step("a hung app says so (not_responding), within 4 s", /not_responding/.test(hung.text) && hungMs < 4000, hung.text);
+    const recovered = await run(`await sleep(10000); (await fx.getAXState({emit: false})).length > 0`);
+    step("reads work again once the app answers", !recovered.isError && /true/.test(recovered.text), recovered.text);
     const frontAfter = frontmostApp();
     if (frontBefore) step("everything above stayed in the background", frontBefore === frontAfter, `${frontBefore} -> ${frontAfter}`);
 

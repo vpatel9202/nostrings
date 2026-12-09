@@ -44,6 +44,13 @@ function describeTarget(target) {
 
 // A window an agent means to work in: capturable and bigger than a tooltip,
 // a popover, or Finder's rename field editor.
+// A busy or hung app: Accessibility timed out (kAXErrorCannotComplete).
+export function notResponding(name) {
+  const error = new Error(`${name} isn't responding to Accessibility (busy or hung), so it can't be read or driven right now. Wait and try again; if it stays stuck, the app may need to be quit (app.quit()) and reopened.`);
+  error.code = "not_responding";
+  return error;
+}
+
 function isNormalWindow(w) {
   return w.windowId != null && !w.minimized && w.frame[2] >= 160 && w.frame[3] >= 100;
 }
@@ -218,6 +225,9 @@ export class App {
       if (result?.lateFocusRestored) this.#noteLateFocus(result.lateFocusRestored);
       return result;
     } catch (error) {
+      // A busy or hung app: say so by name, so it is not mistaken for a
+      // windowless app or one on another Space (ns-twb).
+      if (error.code === "not_responding") throw notResponding(this.name);
       // A hidden screen is the agent's own: the first read or action of a
       // handle opens the app there, rather than failing with not_visible.
       // An app that closed after that still fails, so the change is noticed.

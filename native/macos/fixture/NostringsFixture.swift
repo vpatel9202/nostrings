@@ -216,6 +216,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NS
         fx.addItem(delta)
         checkItem = item("Check Me", #selector(toggleCheck))
         fx.addItem(checkItem)
+        fx.addItem(item("Hang for 10 Seconds", #selector(hang)))
         fxItem.submenu = fx
         main.addItem(fxItem)
 
@@ -232,6 +233,12 @@ final class Controller: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NS
     @objc func showSwiftUI() { openSwiftUIWindow(); report("window.new", ["title": "SwiftUI Fixture"]) }
 
     @objc func menuPicked(_ sender: NSMenuItem) { report("menu", ["item": sender.title]) }
+    // Blocks the main thread, as a busy or hung app does, so reads time out
+    // (not_responding). Starts a moment later so the menu press itself returns.
+    @objc func hang() {
+        report("hang", ["seconds": 10])
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { Thread.sleep(forTimeInterval: 10) }
+    }
     @objc func toggleCheck() {
         checkItem.state = checkItem.state == .on ? .off : .on
         report("menu", ["item": "Check Me", "state": checkItem.state == .on ? "on" : "off"])
