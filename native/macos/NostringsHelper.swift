@@ -2790,7 +2790,8 @@ func requireOwnWindow(_ params: [String: Any]) throws {
 // Behind the lock screen, synthetic keys and clicks may land in the
 // password field and screenshots may show the lock screen, so GUI methods fail
 // fast with `locked` instead of acting blind or waiting on an approval
-// dialog nobody can see. Methods that need no approval (ping, listApps,
+// dialog nobody can see. The check runs once per request: a long type or
+// drag that started unlocked finishes. Methods that need no approval (ping, listApps,
 // displays...) still work. CGSSessionScreenIsLocked is undocumented but long
 // used (Jamf, MDM scripts); if a macOS drops it, the check reads "unlocked"
 // and nothing changes. kCGSessionOnConsoleKey (its key string is
@@ -2803,8 +2804,11 @@ func screenLockState() -> String? {
     return nil
 }
 
-func requireUnlocked(_ method: String) throws {
+func requireUnlocked(_ method: String, _ params: [String: Any]) throws {
     if ungatedMethods.contains(method) { return }
+    // Putting the user's clipboard back after a paste must still work if the
+    // screen locked mid-paste.
+    if method == "pasteStash" && params.string("op") == "restore" { return }
     switch screenLockState() {
     case "locked": throw HelperError("The Mac's screen is locked. Unlock it to read or act on apps; nothing was sent.", code: "locked")
     case "away": throw HelperError("Another user's session is on screen (fast user switching). Switch back to this user to read or act on apps; nothing was sent.", code: "locked")
@@ -2813,7 +2817,7 @@ func requireUnlocked(_ method: String) throws {
 }
 
 func dispatch(_ connection: Connection, _ method: String, _ params: [String: Any]) throws -> Any {
-    try requireUnlocked(method)
+    try requireUnlocked(method, params)
     try gate(connection, method, params)
     try requireInsideApp(method, params)
     if method == "screenshot" { try requireOwnWindow(params) }

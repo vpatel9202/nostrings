@@ -1842,7 +1842,7 @@ test("a hung app reads as not_responding, not as on another Space (ns-twb)", asy
   assert.match(await app.getAXState({ emit: false }), /notes\.txt/);
 });
 
-test("a locked Mac fails reads and actions with locked, before any approval or Space check", async () => {
+test("a locked Mac: the helper's locked error reaches the script unchanged, not as other_space", async () => {
   const { createApi } = await import("../src/api.mjs");
   const asked = [];
   let locked = true;

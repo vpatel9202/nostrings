@@ -179,7 +179,7 @@ Replies carry `{message, code}`. Codes the macOS helper uses:
 | `background_unconfirmed` | The window could not be made key in the background. |
 | `no_window` | No such window, or it is gone or not capturable. |
 | `not_responding` | The app did not answer Accessibility in time (busy or hung; `kAXErrorCannotComplete` on its windows after the full 2 s timeout). |
-| `locked` | The Mac's screen is locked, or another user's session is on screen (fast user switching). Every method that needs approval fails with it before the approval check; `hello`, `ping`, `permissions`, `listApps`, `resolveApp`, `displays`, `cursor` and `forget` still work, and `ping` reports `locked: true`. |
+| `locked` | The Mac's screen is locked, or another user's session is on screen (fast user switching). Every method except `hello`, `ping`, `permissions`, `listApps`, `resolveApp`, `displays`, `cursor`, `forget` and `pasteStash` restore fails with it, before the approval check; `ping` reports `locked: true`. Checked once per request. Not yet run on a locked Mac. |
 | `no_frame` | The element has no on-screen frame. |
 | `stale_index` | The element index is not in the table; read the tree again. |
 | `action_failed` | An accessibility action or attribute write failed. |
