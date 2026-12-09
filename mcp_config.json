@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "nostrings": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "nostrings@0.7.0",
+        "mcp"
+      ]
+    }
+  }
+}

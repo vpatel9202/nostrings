@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- nostrings installs as a plugin in Claude Code, Codex and Antigravity: one
+  command brings the MCP server (`npx -y nostrings@X.Y.Z mcp`, pinned to the
+  release) and the skill. The repository root is the plugin and its own
+  marketplace; see docs/agents.md#plugins. On a Mac, `npx -y nostrings@<version> setup`
+  still has to run once for the permissions, and the missing-helper error now
+  names that command. `npm run version:bump` also updates the plugin
+  manifests. Installed from GitHub and listed with Claude Code 2.1.340 and
+  Codex CLI 0.174.0 on Linux; Antigravity and a GUI run on a Mac through the
+  plugin are untested.
 - A locked Mac, or one showing another user's session, fails reads,
   screenshots and actions at once with `locked` and a message saying the
   screen is locked, instead of sending keys and clicks behind the lock

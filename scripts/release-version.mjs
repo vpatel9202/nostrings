@@ -1,5 +1,7 @@
 #!/usr/bin/env node
-// The version lives in five places. This keeps them together.
+// The version lives in several places (package, registry entry, helper, and
+// the plugin manifests, whose MCP entry pins `npx nostrings@X.Y.Z`). This
+// keeps them together.
 //
 //   node scripts/release-version.mjs bump 0.4.0   set every place, date the changelog
 //   node scripts/release-version.mjs check [v0.4.0]  fail unless all agree (and match the tag)
@@ -12,6 +14,38 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const file = (p) => path.join(root, p);
 const read = (p) => fs.readFileSync(file(p), "utf8");
 const write = (p, s) => fs.writeFileSync(file(p), s);
+
+// A plugin manifest: its own "version" (if it has one) and the version pinned
+// in its nostrings MCP entry (`npx -y nostrings@X.Y.Z mcp`).
+const pin = /^nostrings@(.+)$/;
+function pluginPlace({ hasVersion = true, pinned: hasPin = true } = {}) {
+  const pinned = (j) => j.mcpServers?.nostrings?.args?.map((a) => a.match(pin)?.[1]).find(Boolean);
+  return {
+    get: (s) => {
+      const j = JSON.parse(s);
+      const seen = [];
+      if (hasVersion) seen.push(j.version ?? "no version");
+      if (hasPin) seen.push(pinned(j) ?? "no nostrings@ pin");
+      return [...new Set(seen)].join(" / ");
+    },
+    set: (s, v) => {
+      const j = JSON.parse(s);
+      if (hasVersion) j.version = v;
+      const args = j.mcpServers?.nostrings?.args;
+      if (args) j.mcpServers.nostrings.args = args.map((a) => (pin.test(a) ? `nostrings@${v}` : a));
+      return `${JSON.stringify(j, null, 2)}\n`;
+    },
+  };
+}
+
+// Every `npx -y nostrings@X.Y.Z setup` in a doc.
+function setupPin() {
+  const re = /npx -y nostrings@([^\s`]+) setup/g;
+  return {
+    get: (s) => [...new Set([...s.matchAll(re)].map((m) => m[1]))].join(" / ") || "no npx setup pin",
+    set: (s, v) => s.replace(re, `npx -y nostrings@${v} setup`),
+  };
+}
 
 const places = {
   "package.json": {
@@ -52,6 +86,14 @@ const places = {
     get: (s) => s.match(/let helperVersion = "([^"]+)"/)?.[1],
     set: (s, v) => s.replace(/(let helperVersion = ")[^"]+(")/, `$1${v}$2`),
   },
+  ".claude-plugin/plugin.json": pluginPlace(),
+  ".codex-plugin/plugin.json": pluginPlace(),
+  ".antigravity-plugin/plugin.json": pluginPlace({ pinned: false }),
+  "mcp_config.json": pluginPlace({ hasVersion: false }),
+  // The one-time Mac setup must build the helper from the same release the
+  // plugin's server runs, so the docs pin it too.
+  "README.md": setupPin(),
+  "docs/agents.md": setupPin(),
 };
 
 function changelogSection(version) {
