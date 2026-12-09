@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The `js` MCP tool text names `app.select()`, `app.contextMenu()` and
+  `app.menu()`, so agents pick pop-up items in one step instead of a click,
+  a read and a second click (#68).
 - Breaking: `phone.callAppFunction()` `timeout` is now in milliseconds like every
   other timeout (default 30000, at most 300000; it was seconds). A value that
   is not a positive number or is over the cap is refused with `bad_request`
