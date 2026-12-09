@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- `find()`, `expect()`, `scrollTo()`, `text()` and `nodes()` reach controls
+  past the 800-element cut of a printed read. The tree is walked depth first,
+  so in a large window (a long list or table) a button after the list was cut
+  off and `find()` returned `null` for a control on screen. A lookup now reads
+  again up to 10000 elements (`ax.searchMaxNodes`) when the first read was cut
+  and has no match; printed reads keep the 800 cap and their note now says
+  that `find()` reads further.
 - Breaking: `phone.callAppFunction()` `timeout` is now in milliseconds like every
   other timeout (default 30000, at most 300000; it was seconds). A value that
   is not a positive number or is over the cap is refused with `bad_request`

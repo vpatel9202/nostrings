@@ -449,6 +449,58 @@ test("device approval asks first for sensitive apps and never blocks outright", 
   await authorizeLocked({ ...base, approved: lockApproved, prompt: answer("deny") });
 });
 
+test("find, expect and text reach controls past the printed-read cap; prints stay bounded", async () => {
+  const { createApi } = await import("../src/api.mjs");
+  const printed = [];
+  // A window whose first child is a 2000-row table (mostly scrolled out of
+  // view) and whose Send button comes after it in DFS order.
+  const nodes = [
+    { i: 1, d: 0, role: "AXWindow", title: "Mail", frame: [0, 0, 400, 300] },
+    { i: 2, d: 1, role: "AXTable", frame: [0, 0, 400, 250] },
+    ...Array.from({ length: 2000 }, (_, k) => ({ i: 10 + k, d: 2, role: "AXRow", title: `Row ${k}`, frame: [0, k * 20, 400, 20] })),
+    { i: 5000, d: 1, role: "AXButton", title: "Send", actions: ["AXPress"], frame: [10, 260, 60, 30] },
+  ];
+  const reads = [];
+  const backend = {
+    platform: "macos",
+    async request(method, params) {
+      if (method === "resolveApp") return { name: "Mail", bundleId: "com.mail", pid: 7, running: true };
+      if (method === "windows") return [{ index: 0, windowId: 9, title: "Mail", frame: [0, 0, 400, 300], scale: 1, focused: true, main: true }];
+      if (method === "axTree") {
+        reads.push(params.maxNodes);
+        return { window: { windowId: 9, title: "Mail" }, nodes: nodes.slice(0, params.maxNodes), truncated: nodes.length > params.maxNodes };
+      }
+      throw new Error(`unexpected ${method}`);
+    },
+  };
+  const config = { ax: { maxNodes: 800, searchMaxNodes: 10_000, maxDepth: 40, maxTextLength: 160 }, screenshot: {} };
+  const ui = createApi({ backend, config, checkAbort() {}, log() {}, out: { text: (t) => printed.push(t) } });
+  const app = await ui.getApp("Mail");
+
+  // A match inside the first read costs one read at the print cap.
+  reads.length = 0;
+  assert.equal((await app.find({ label: "Row 3" })).index, 13);
+  assert.deepEqual(reads, [800]);
+
+  // A control past the cap: the miss in a cut tree reads again, deeper.
+  reads.length = 0;
+  assert.equal((await app.find({ role: "button", label: "Send" })).index, 5000);
+  assert.deepEqual(reads, [800, 10_000]);
+  assert.equal((await app.expect({ role: "button", label: "Send" }, { timeout: 0 })).index, 5000);
+  assert.equal(await app.text(5000), "Send");
+  assert.equal((await app.find({ role: "row" }, { all: true })).length, 2000);
+  assert.equal((await app.nodes()).length, nodes.length);
+  // An explicit maxNodes is honored as given.
+  assert.equal(await app.find({ label: "Send" }, { maxNodes: 100 }), null);
+  assert.equal(await app.find({ label: "Nope" }), null);
+  assert.equal(printed.length, 0);
+
+  // A printed read stays at the print cap and points at find().
+  const text = await app.getAXState();
+  assert.ok(text.split("\n").length < 300, `print has ${text.split("\n").length} lines`);
+  assert.match(text, /truncated at 800 elements; .*find\(\), expect\(\) and nodes\(\) read up to 10000/);
+});
+
 test("app.find, app.nodes and app.text return data and print nothing", async () => {
   const { createApi } = await import("../src/api.mjs");
   const printed = [];

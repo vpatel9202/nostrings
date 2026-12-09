@@ -396,7 +396,7 @@ export class App {
     } else {
       text = `${header}\n${lines.join("\n")}`;
     }
-    if (tree.truncated) text += `\n(truncated at ${tree.nodes.length} elements; pass {maxNodes} to see more)`;
+    if (tree.truncated) text += `\n(truncated at ${tree.nodes.length} elements; controls after a long list may be missing here. find(), expect() and nodes() read up to ${searchLimit(ax)}; pass {maxNodes} to print more)`;
     if (emit && this.#notice) {
       text += this.#notice;
       this.#notice = "";
@@ -514,7 +514,13 @@ export class App {
   // [{index, role, label, value, id, placeholder, focused, ..., actions,
   // frame: [x, y, w, h] in image pixels}]. `maxText` (default 10000) bounds
   // each text; reads cut text much shorter.
+  // Data reads are not printed, so they are bounded by ax.searchMaxNodes
+  // (default 10000), not by the much smaller ax.maxNodes that bounds a print.
   async nodes(options = {}) {
+    return (await this.#records({ ...options, maxNodes: options.maxNodes ?? searchLimit(this.#ctx.config.ax) })).nodes;
+  }
+
+  async #records(options) {
     const ax = this.#ctx.config.ax;
     const view = await this.#refreshView(options.window);
     const tree = await this.#call("axTree", {
@@ -525,7 +531,27 @@ export class App {
       menus: options.menus ?? false,
       keyboard: options.keyboard === true,
     });
-    return tree.nodes.map((node) => nodeRecord(node, { toImage: (f) => toImage(view, f) }));
+    return { nodes: tree.nodes.map((node) => nodeRecord(node, { toImage: (f) => toImage(view, f) })), truncated: Boolean(tree.truncated) };
+  }
+
+  // The tree as records plus the first match. A big tree is read in DFS order
+  // and cut at ax.maxNodes, which can drop on-screen controls that come after
+  // a long list; so a miss in a cut tree reads again up to ax.searchMaxNodes.
+  // A match in the first read is the first match in the full tree too.
+  async #lookup(match, options = {}) {
+    if (options.maxNodes != null) {
+      const { nodes } = await this.#records(options);
+      return { nodes, hit: nodes.find(match) };
+    }
+    const ax = this.#ctx.config.ax;
+    let read = await this.#records({ ...options, maxNodes: ax.maxNodes });
+    let hit = read.nodes.find(match);
+    const limit = searchLimit(ax);
+    if (!hit && read.truncated && limit > ax.maxNodes) {
+      read = await this.#records({ ...options, maxNodes: limit });
+      hit = read.nodes.find(match);
+    }
+    return { nodes: read.nodes, hit };
   }
 
   // The first element matching `query`, or null; `{all: true}` returns every
@@ -534,8 +560,8 @@ export class App {
   // RegExp, and any flag (focused, selected, disabled, settable) as a boolean.
   // A string query matches `text`. Prints nothing.
   async find(query, options = {}) {
-    const all = (await this.nodes(options)).filter(matcher(query));
-    return options.all ? all : (all[0] ?? null);
+    if (options.all) return (await this.nodes(options)).filter(matcher(query));
+    return (await this.#lookup(matcher(query), options)).hit ?? null;
   }
 
   // A check inside a script: waits up to `timeout` ms (default 3000) for an
@@ -548,7 +574,7 @@ export class App {
     const match = matcher(query);
     const started = Date.now();
     while (true) {
-      const hit = (await this.nodes({ window })).find(match);
+      const { hit } = await this.#lookup(match, { window });
       if (gone ? !hit : hit) return gone ? true : hit;
       const left = timeout - (Date.now() - started);
       if (left <= 0) break;
@@ -571,8 +597,7 @@ export class App {
     const visible = (n) => n.frame && n.frame[3] > 0 && n.frame[1] >= 0 && n.frame[1] + n.frame[3] <= this.#view.height && n.frame[0] >= 0 && n.frame[0] < this.#view.width;
     let last = null;
     for (let step = 0; step <= max; step++) {
-      const all = await this.nodes({ window });
-      const hit = all.find(match);
+      const { nodes: all, hit } = await this.#lookup(match, { window });
       if (hit && visible(hit)) return hit;
       const area = (n) => (n.frame ? n.frame[2] * n.frame[3] : 0);
       const box = container != null ? all.find((n) => n.index === container) : all.filter((n) => /^(list|scroll area|table|outline|web area)$/.test(n.role)).sort((a, b) => area(b) - area(a))[0];
@@ -599,7 +624,7 @@ export class App {
   // The full text of element `index` (its value, else its label): reads cut
   // long text short.
   async text(index, options = {}) {
-    const node = (await this.nodes({ ...options, maxText: options.maxText ?? 100_000 })).find((n) => n.index === index);
+    const { hit: node } = await this.#lookup((n) => n.index === index, { ...options, maxText: options.maxText ?? 100_000 });
     if (!node) throw new RangeError(`No element ${index} in ${this.name}'s window; read again`);
     return node.value ?? node.label ?? "";
   }
@@ -895,9 +920,9 @@ export class App {
   // no such menu is open or one of its items already has focus.
   async #focusOpenMenu(options) {
     try {
-      const nodes = await this.nodes({ window: options.window });
-      const at = nodes.findIndex((n) => n.role === "menu");
-      if (at < 0) return;
+      const { nodes, hit } = await this.#lookup((n) => n.role === "menu", { window: options.window });
+      if (!hit) return;
+      const at = nodes.indexOf(hit);
       const items = [];
       for (const n of nodes.slice(at + 1)) {
         if (n.depth <= nodes[at].depth) break;
@@ -1564,6 +1589,12 @@ function describeQuery(query) {
 
 // A find() query as a predicate over nodes() records. Scripts run in their
 // own realm, so their RegExps fail `instanceof`.
+// How many elements a data read (find, expect, nodes, text) may take: never
+// fewer than a printed read.
+function searchLimit(ax) {
+  return Math.max(ax.searchMaxNodes ?? 10_000, ax.maxNodes ?? 0);
+}
+
 function matcher(query) {
   const isRegExp = (v) => Object.prototype.toString.call(v) === "[object RegExp]";
   const q = typeof query === "string" || isRegExp(query) ? { text: query } : (query ?? {});
