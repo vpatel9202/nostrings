@@ -9,7 +9,9 @@
 writes a few lines of JavaScript per step to drive your Mac apps and your
 Android phone. It reads the accessibility tree as text diffs, not screenshots.
 Input goes to apps in the background, so your mouse, keyboard and screen stay
-yours.
+yours. Most computer-use tools spend a tool call and a screenshot or a full
+tree on every click; nostrings does a whole step in one call and shows only
+what changed.
 
 ![Someone browses Wikipedia in Safari while an agent works Calculator and types the result into TextEdit in the background](https://raw.githubusercontent.com/vpatel9202/nostrings/main/media/demo.gif)
 
@@ -216,8 +218,10 @@ This compares documented behavior, not measured results.
 
 ## How it compares
 
-Checked against each project's README and docs on 2026-11-03; the last three
-rows on 2026-11-19. "—" means I could not confirm it from those.
+Checked against each project's README and docs on 2026-11-03, the last
+rows on 2026-11-19 and 2026-12-09. "—" means I could not confirm it from
+those. More tools, and what each has that nostrings lacks:
+[docs/competitors.md](docs/competitors.md).
 
 | | Platforms | Actions per call | State between calls | Default read | Diffed reads | Background input | Needs |
 |---|---|---|---|---|---|---|---|
@@ -232,11 +236,14 @@ rows on 2026-11-19. "—" means I could not confirm it from those.
 | [cua-driver](https://github.com/trycua/cua) | macOS, Windows, Linux | — | — | — | — | yes | see its docs |
 | [native-devtools-mcp](https://github.com/sh3ll3x3c/native-devtools-mcp) | macOS, Windows, Android, Chrome/Electron | one per call | — | — | — | yes on macOS (AX dispatch) | npm |
 | [OpenComputerUse](https://github.com/IAmJSD/OpenComputerUse) | macOS, Linux, Windows, Android, iOS | one per call, plus step lists and recipes | session ids | — | — | yes | Homebrew or a binary |
-| [mobile-mcp](https://github.com/mobile-next/mobile-mcp) | Android, iOS (no desktop) | one per call | — | — | — | n/a | npm |
+| [mobile-mcp](https://github.com/mobile-next/mobile-mcp) | Android, iOS (no desktop) | one per call, plus a batch tool | — | accessibility tree | — | n/a | npm |
+| [Windows-MCP](https://github.com/CursorTouch/Windows-MCP) | Windows | one per call | — | screenshot; UIA tree on request | — | — | see its docs |
+| [Maestro](https://github.com/mobile-dev-inc/maestro) | Android, iOS, web | YAML flow; MCP server in the CLI | — | — | — | n/a | single CLI binary |
 
 **Pick something else if** you need Windows or Linux (agent-desktop, cua-driver,
-lcu), iOS (mobile-mcp, OpenComputerUse), a notarized binary with no build step
-(computer-use-mcp), or want OpenAI's actual runtime and already have the
+lcu; Windows-MCP for Windows only), iOS (mobile-mcp, Maestro, OpenComputerUse),
+mobile test flows that run in CI (Maestro), a notarized binary with no build
+step (computer-use-mcp), or want OpenAI's actual runtime and already have the
 ChatGPT app (lcu).
 
 ## Safety
@@ -343,6 +350,7 @@ Questions and ideas go in
 - [docs/backend-protocol.md](docs/backend-protocol.md): the backend contract, for ports.
 - [docs/testing.md](docs/testing.md): what has been run on real hardware.
 - [docs/roadmap.md](docs/roadmap.md): planned work; nothing there is shipped.
+- [docs/competitors.md](docs/competitors.md): monthly review of other computer-use tools and the gaps it found.
 - [SECURITY.md](SECURITY.md), [CONTRIBUTING.md](CONTRIBUTING.md), [CHANGELOG.md](CHANGELOG.md).
 
 ## License
