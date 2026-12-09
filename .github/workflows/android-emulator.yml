@@ -61,6 +61,7 @@ jobs:
           ls -la smoke-dump || true
           for f in smoke-dump/*.txt; do [ "$(basename "$f")" = logcat.txt ] && continue; echo "== $f"; cat "$f"; done 2>/dev/null || true
           grep -iE "nostrings|chromium|cr_|webview" smoke-dump/logcat.txt | grep -iE "error|exception|fail" | tail -40 || true
+          grep -iE "lmkd|lowmemory|kill|sandboxed_process|privileged_process|has died|Process .* died|renderer|freez" smoke-dump/logcat.txt | grep -viE "variations" | tail -60 || true
           python3 - <<'PY' || true
           import base64, glob, struct, zlib
           for f in sorted(glob.glob("smoke-dump/*.raw")):
