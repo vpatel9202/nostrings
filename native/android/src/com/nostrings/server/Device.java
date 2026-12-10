@@ -647,6 +647,13 @@ final class Device {
             cmd.addAll(java.util.Arrays.asList("-n", component));
         } else {
             Intent intent = intentFrom(intentSpec);
+            // The host approved pkg only: an intent may open only pkg's own
+            // activities (the host refuses others first; this is the backstop).
+            if (intent.getComponent() != null && !pkg.equals(intent.getComponent().getPackageName())
+                    || intent.getPackage() != null && !pkg.equals(intent.getPackage())) {
+                throw new Server.Coded("bad_request", "This intent names another app than " + pkg);
+            }
+            if (intentSpec.has("component") && intent.getComponent() == null) throw new Server.Coded("bad_request", "Not a component: " + intentSpec.optString("component"));
             if (intent.getComponent() == null && intent.getPackage() == null) intent.setPackage(pkg);
             cmd.addAll(java.util.Arrays.asList("-a", intent.getAction()));
             if (intent.getData() != null) cmd.addAll(java.util.Arrays.asList("-d", intent.getData().toString()));

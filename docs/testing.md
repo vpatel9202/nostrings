@@ -214,7 +214,9 @@ the fixture's approval skipped (ask-first apps and a locked phone still ask):
 4. `typeText` fills the field; `pressKey("BackSpace")` deletes a character.
 5. A `drag` moves the slider up; a `swipe` moves it back down.
 6. `scroll` moves the list past its first row.
-7. The screenshot is in the same pixel space as clicks.
+7. `app.open` with an intent naming another app's activity (Settings) throws
+   `bad_request` and the fixture is still what reads; then the screenshot is
+   in the same pixel space as clicks.
 8. `Back` leaves the app, and the next read fails with `not_visible`.
 9. The code screen: `typeText("123456")` into the first of six one-digit
    boxes fills all six. The web screen (a WebView): the heading reads, the

@@ -413,6 +413,14 @@ JSON.stringify({ row0: /button "Row 0"/.test(t), first: t.match(/button "(Row \\
       step("the list's line counts all 200 rows, not only those on screen", /\(200 rows\b/.test(listLine.line ?? ""), listLine.error ?? listLine.line);
     }
 
+    // An intent naming another app's activity: refused before it reaches the
+    // phone (the approval covers the fixture only), so nothing opens.
+    const other = await run(`
+let code = null;
+try { await fx.open({ component: "com.android.settings/.Settings" }); } catch (e) { code = e.code; }
+JSON.stringify({ code, here: /text field/.test(await tree()) });`);
+    step("app.open refuses an intent for another app", other.code === "bad_request" && other.here === true, other.error ?? `code ${other.code}, fixture still read: ${other.here}`);
+
     const shot = await run(`
 const img = await fx.getScreenshot({ format: "png" });
 // A blank or one-color frame would mean nothing was captured: count distinct

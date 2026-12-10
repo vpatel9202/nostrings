@@ -1867,6 +1867,46 @@ test("Android AppFunctions: approval comes before adb runs anything", async () =
   }
 });
 
+test("Android app.open(intent) cannot launch another package's activity unapproved", async () => {
+  const { AndroidBackend, intentPackages } = await import("../src/backends/android.mjs");
+  assert.deepEqual(intentPackages(undefined), []);
+  assert.deepEqual(intentPackages({ data: "geo:0,0" }), []);
+  assert.deepEqual(intentPackages({ component: "com.a.b/.Main", package: "com.c.d" }), ["com.a.b", "com.c.d"]);
+  for (const bad of [{ component: "com.a.b" }, { component: "/.Main" }, { component: 7 }, { package: "x y" }, "geo:0,0", ["com.a.b"]]) {
+    assert.throws(() => intentPackages(bad), { code: "bad_request" }, JSON.stringify(bad));
+  }
+  const asked = [];
+  const sent = [];
+  const b = new AndroidBackend({ serial: "emulator-5554", client: "Test", prompt: async (q) => (asked.push(q.app ?? q.detail), "session") });
+  b.approved.add("locked:emulator-5554");
+  b.child = {
+    write(line) {
+      const m = JSON.parse(line);
+      sent.push(m);
+      const result = m.method === "inspect" ? { locked: false } : { display: 0 };
+      queueMicrotask(() => b.pending.get(m.id)?.resolve(result));
+    },
+  };
+  const pid = "com.example.maps";
+  b.approved.add(pid); // the app itself is approved
+  // An explicit component or package in another app: refused before any
+  // dialog and before anything reaches the phone.
+  for (const intent of [
+    { component: "com.android.settings/.Settings" },
+    { action: "android.intent.action.CALL", data: "tel:5551234", package: "com.android.server.telecom" },
+    { component: `${pid}/.Main`, package: "com.android.settings" },
+  ]) {
+    await assert.rejects(b.request("activate", { pid, screen: "hidden", intent }), { code: "bad_request" }, JSON.stringify(intent));
+  }
+  assert.equal(sent.length, 0, "an intent for another app reached the phone");
+  assert.equal(asked.length, 0);
+  // Its own screens, or an intent the server pins to pid, go through.
+  for (const intent of [{ component: `${pid}/.Search` }, { package: pid, data: "geo:0,0" }, { data: "geo:0,0" }]) {
+    await b.request("activate", { pid, screen: "hidden", intent });
+  }
+  assert.deepEqual(sent.filter((m) => m.method === "activate").length, 3);
+});
+
 test("a hung app reads as not_responding, not as on another Space (ns-twb)", async () => {
   const { createApi } = await import("../src/api.mjs");
   const asked = [];

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Security (Android): `app.open(intent)` no longer opens another app's
+  screen. The approval covered only the app it was called on, but an intent
+  naming another app's `component` or `package` launched that app's activity
+  unasked (an ask-first app included). Such an intent now throws
+  `bad_request` on the computer before anything reaches the phone, and the
+  server on the phone refuses it as a backstop; `phone.open(intent)` still
+  opens it, asking for the app that handles it. Found by code review; unit
+  tested; the Android emulator CI runs the server change.
 - `app.choosePath` no longer throws `go_to_folder_failed` when Go to Folder
   did close (bead ns-ltx; both panel checks in the 2026-12-10 `smoke
   --macos` run). It told the field had closed by counting text fields in the

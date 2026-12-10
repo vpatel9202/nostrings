@@ -668,7 +668,9 @@ await clock.getAXState();
   screen. `phone.open({action, data, type, component, categories,
   extras})` takes an intent instead, and `app.open(...)` sends one to a
   given app, to jump straight to a screen. Approval is the same as opening
-  the app.
+  the app. `app.open` only opens that app's own screens: an intent whose
+  `component` or `package` names another app throws `bad_request` (use
+  `phone.open(intent)`, which asks for the app that handles it).
 - A coordinate action on an element index (pinch, rotate, scroll, drag,
   long press, a tap with a count or on a right click) waits up to about 1.5 s
   for the element to be on the screen and hold still, so a screen that is
