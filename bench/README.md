@@ -57,6 +57,10 @@ Choices that affect the comparison:
 - **Verification never uses the tool under test.** Each task checks files,
   `defaults`, or the fixture app's output file. Calculator's display is read
   by a separate nostrings session that the model never sees.
+  That session takes no app lease, so the agent's first action in an app it
+  just reset is never refused with `app_in_use` (before this fix,
+  2026-12-10, calculator runs on nostrings and `cu` waited out a 60-second
+  lease).
 
 ## Running on a Claude subscription
 

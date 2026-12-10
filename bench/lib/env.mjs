@@ -127,8 +127,12 @@ export async function buildFixture() {
 // A nostrings session used only to read state for verification (Calculator's
 // display has no scriptable value). Its reads are {emit: false}.
 let oracle = null;
+// The oracle takes no app lease (leaseSeconds 0): its reset keys and reads
+// run between agent turns, and a lease would make the agent's first action in
+// that app wait out app_in_use (60 s on calculator in the 2026-12-10 runs, ns-2hs).
+const newOracle = () => new Session({ client: "nostrings bench oracle", brokerOptions: { leaseSeconds: 0 } });
 export async function oracleRead(appName) {
-  oracle ??= new Session({ client: "nostrings bench oracle" });
+  oracle ??= newOracle();
   const result = await oracle.run(
     `const __app = await ui.getApp(${JSON.stringify(appName)}); await __app.getAXState({emit: false, disableDiffing: true});`,
     { timeoutMs: 20_000 },
@@ -138,7 +142,7 @@ export async function oracleRead(appName) {
 
 // Sends keys through the oracle session, for resets the app can't script.
 export async function oracleKeys(appName, keys) {
-  oracle ??= new Session({ client: "nostrings bench oracle" });
+  oracle ??= newOracle();
   const result = await oracle.run(`const __k = await ui.getApp(${JSON.stringify(appName)}); await __k.pressKey(${JSON.stringify(keys)}); undefined;`, {
     timeoutMs: 20_000,
   });
@@ -148,7 +152,7 @@ export async function oracleKeys(appName, keys) {
 // Runs a script in the oracle session. Used by the dry run's scripted solves,
 // which prove each task can be done and that verify notices.
 export async function oracleRun(code, timeoutMs = 60_000) {
-  oracle ??= new Session({ client: "nostrings bench oracle" });
+  oracle ??= newOracle();
   const result = await oracle.run(code, { timeoutMs });
   const text = result.content.map((c) => c.text ?? "").join("\n");
   if (!result.ok) throw new Error(text);

@@ -211,11 +211,15 @@ export class Broker {
 
   #openBundle;
   #leases;
+  #leaseSecondsOverride = null;
   #pidLooked = new Map(); // pid -> when the lease check last looked it up in listApps
   #devtools; // how app.dom finds, checks and connects to a DevTools port (tests swap it)
   #cdp = new Map(); // pid -> {port, conn}: one DevTools connection per app, kept for the session
 
-  constructor({ runner, client = "An agent", imageMode = "inline", host, createDevice = (options) => createDeviceBackend(options), onExit, openBundle, readKeychain, leases, devtools } = {}) {
+  constructor({ runner, client = "An agent", imageMode = "inline", host, createDevice = (options) => createDeviceBackend(options), onExit, openBundle, readKeychain, leases, devtools, leaseSeconds } = {}) {
+    // A host-side override of the leaseSeconds setting, for a session that
+    // must never block others (the bench harness's own oracle).
+    this.#leaseSecondsOverride = Number.isInteger(leaseSeconds) && leaseSeconds >= 0 ? leaseSeconds : null;
     this.#devtools = { find: findEndpoint, owns: portOwnedBy, browserPath, connect: (port, wsPath, options) => CdpConnection.connect(port, wsPath, options), run: runDomOp, ...devtools };
     this.#leases = leases ?? new Leases({ client });
     this.#readKeychain = readKeychain ?? readKeychainItem;
@@ -282,6 +286,7 @@ export class Broker {
     let config;
     try {
       config = loadConfig();
+      if (this.#leaseSecondsOverride != null) config.leaseSeconds = this.#leaseSecondsOverride;
     } catch (error) {
       return { ok: false, content: [{ type: "text", text: error.message }] };
     }

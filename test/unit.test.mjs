@@ -1444,14 +1444,14 @@ test("broker: forged runner messages are refused and approval text is the host's
 
 // A Broker on a fake runner, with a cell running. `call` sends a request and
 // resolves with its reply.
-async function brokerHarness({ handlers = {}, openBundle, createDevice, readKeychain, devtools } = {}) {
+async function brokerHarness({ handlers = {}, openBundle, createDevice, readKeychain, devtools, leaseSeconds } = {}) {
   const { EventEmitter } = await import("node:events");
   const { Broker } = await import("../src/broker.mjs");
   const sent = [];
   const child = Object.assign(new EventEmitter(), { stdin: { write: (line) => sent.push(JSON.parse(line)) }, kill() {} });
   const lines = new EventEmitter();
   const host = await fakeHost(handlers);
-  const broker = new Broker({ runner: { child, lines, isolation: { warnings: [] }, stderr: () => "" }, client: "unit", host, openBundle, readKeychain, ...(createDevice ? { createDevice } : {}), ...(devtools ? { devtools } : {}) });
+  const broker = new Broker({ runner: { child, lines, isolation: { warnings: [] }, stderr: () => "" }, client: "unit", host, openBundle, readKeychain, ...(createDevice ? { createDevice } : {}), ...(devtools ? { devtools } : {}), ...(leaseSeconds != null ? { leaseSeconds } : {}) });
   const done = broker.eval("1");
   await new Promise((r) => setTimeout(r, 0));
   const evalMsg = sent.find((m) => m.op === "eval");
@@ -2667,6 +2667,20 @@ test("broker: a second session's actions in a held app fail with app_in_use; rea
     assert.ok((await two.call("host", "type", { pid: 501, text: "x" })).result);
     assert.ok((await two.call("device", "type", { pid: "com.example.app", text: "x" })).result);
     await two.finish();
+  });
+});
+
+test("broker: a leaseSeconds 0 override takes no lease, so another session can act at once", async () => {
+  await withHome("nostrings-lease-override-", async () => {
+    const apps = () => [{ name: "Calculator", bundleId: "com.apple.Calculator", pid: 501, running: true }];
+    const ok = () => ({ route: "fake" });
+    const handlers = { listApps: apps, keys: ok, type: ok };
+    const oracle = await brokerHarness({ handlers, leaseSeconds: 0 });
+    const agent = await brokerHarness({ handlers });
+    assert.ok((await oracle.call("host", "keys", { pid: 501, keys: "Escape" })).result);
+    assert.ok((await agent.call("host", "type", { pid: 501, text: "x" })).result, "the agent is not refused");
+    await oracle.finish();
+    await agent.finish();
   });
 });
 
