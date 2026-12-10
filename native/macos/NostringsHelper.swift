@@ -38,6 +38,8 @@ func emit(_ object: [String: Any]) {
 // Requests queued before the bump are dropped (error "cancelled"), and the
 // request running stops posting input: presses, moves and scrolls are
 // dropped, while button and key releases still go out so nothing stays held.
+// An input request stopped before it sent anything answers "cancelled", not
+// ok (see withInputRoute).
 var currentWork: (connection: Connection, generation: Int)?
 
 func workCancelled() -> Bool {
@@ -47,6 +49,16 @@ func workCancelled() -> Bool {
 
 func cancelAllWork() {
     for connection in Connection.all() { connection.cancel() }
+}
+
+// Input this request sent that could change something: presses, keys,
+// scroll ticks, gesture events and inserted text. Pointer moves and releases
+// don't count (a release after a dropped press does nothing); hover counts
+// its own moves. Reset by withInputRoute.
+var inputSent = 0
+
+func noteSent(_ e: CGEvent) {
+    if e.type != .mouseMoved && !isRelease(e) { inputSent += 1 }
 }
 
 func isRelease(_ e: CGEvent) -> Bool {
@@ -672,15 +684,19 @@ let eventSource: CGEventSource? = {
 
 // Mouse events. On the background route they go to the target process,
 // stamped with its window; otherwise to the system at the screen point.
-func post(_ event: CGEvent?) {
-    guard let e = event else { return }
-    if workCancelled() && !isRelease(e) { return }
+// Returns whether the event went out (false: none, or dropped by a stop).
+@discardableResult
+func post(_ event: CGEvent?) -> Bool {
+    guard let e = event else { return false }
+    if workCancelled() && !isRelease(e) { return false }
+    noteSent(e)
     e.setIntegerValueField(.eventSourceUserData, value: syntheticMarker)
     if let route = backgroundRoute {
         route.postMouse(e)
     } else {
         e.post(tap: .cghidEventTap)
     }
+    return true
 }
 
 // Keyboard events go to the target app's process when it is in the
@@ -694,6 +710,7 @@ var secretKeysToPid = false
 func postKey(_ event: CGEvent?) {
     guard let e = event else { return }
     if workCancelled() && !isRelease(e) { return }
+    noteSent(e)
     e.setIntegerValueField(.eventSourceUserData, value: syntheticMarker)
     if let route = backgroundRoute {
         route.postKey(e)
@@ -938,6 +955,7 @@ func insertText(_ params: [String: Any]) throws -> [String: Any] {
         guard !run.isEmpty else { return }
         let err = AXUIElementSetAttributeValue(try focused(), kAXSelectedTextAttribute as CFString, run as CFString)
         if err != .success { throw HelperError("Inserting text failed (AXError \(err.rawValue))", code: "exact_unavailable") }
+        inputSent += 1
         run = ""
         usleep(20000)
     }
@@ -1226,6 +1244,7 @@ final class BackgroundRoute {
     // Scroll wheel events reach background AppKit views only through both
     // routes (cua-driver does the same); a doubled scroll tick is harmless.
     func postScroll(_ e: CGEvent) {
+        noteSent(e)
         stamp(e)
         e.postToPid(pid)
         if let post = SkyLight.postToPid { post(pid, e) }
@@ -1296,7 +1315,20 @@ func sheetWindowId(pid: pid_t, parent: UInt32) -> UInt32? {
 
 // Runs `body` with input routed to the background app named in params, and
 // restores the user's frontmost app if the target took focus anyway.
+// Runs an input request (click, scroll, drag, hover, gesture, keys, type,
+// insertText). A stop that lands before the request sent any input (while
+// it was making the window key, say) answers "cancelled" rather than ok, so
+// the caller and the action log don't count it as done.
 func withInputRoute(_ params: [String: Any], _ kind: InputKind, _ body: () throws -> [String: Any]) throws -> [String: Any] {
+    inputSent = 0
+    let result = try routeInput(params, kind, body)
+    if workCancelled() && inputSent == 0 {
+        throw HelperError("Stopped before any input was sent: the script was stopped.", code: "cancelled")
+    }
+    return result
+}
+
+func routeInput(_ params: [String: Any], _ kind: InputKind, _ body: () throws -> [String: Any]) throws -> [String: Any] {
     guard params.string("mode") == "background" else {
         FocusGuard.shared.disarm()   // foreground input: the app is in front on purpose
         return try body()
@@ -1853,8 +1885,9 @@ func hover(_ params: [String: Any]) throws -> [String: Any] {
             // the SkyLight route; post both, as scrolls do.
             event.setIntegerValueField(.eventSourceUserData, value: syntheticMarker)
             route.postScroll(event)
-        } else {
-            post(e)
+            inputSent += 1
+        } else if post(e) {
+            inputSent += 1
         }
         usleep(40_000)
     }
@@ -1908,9 +1941,10 @@ func gesture(_ params: [String: Any]) throws -> [String: Any] {
             e?.setIntegerValueField(.eventSourceUserData, value: syntheticMarker)
             return e
         }
+        // Stops with the rest of the request's input on a cancel.
         func send(_ e: CGEvent?) {
-            guard let e = e else { return }
-            if let route = backgroundRoute { route.postScroll(e) } else { e.post(tap: .cghidEventTap) }
+            guard let e = e, !workCancelled() else { return }
+            if let route = backgroundRoute { route.postScroll(e) } else { noteSent(e); e.post(tap: .cghidEventTap) }
         }
         // The trackpad wraps its scrolls in gesture events (type 29, scroll).
         func gestureEvent(phase: Int64) -> CGEvent? {

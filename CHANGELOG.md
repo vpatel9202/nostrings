@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- macOS: an input request (`click`, `scroll`, `drag`, `hover`, `gesture`,
+  `keys`, `type`, `insertText`) that Escape or Stop interrupts before it sent
+  any input now fails with `cancelled` instead of answering ok. A background
+  scroll stopped while the helper was still making the window key used to
+  look like it ran ("1 ran, scroll events 0"). Once some input went out the
+  request answers as before. A trackpad swipe now also stops sending on a
+  cancel. New smoke check: "a scroll stopped before it sent anything answers
+  cancelled, not ok". Type-checked in CI; not yet run on a Mac.
+
 - Security (Android): `app.open(intent)` no longer opens another app's
   screen. The approval covered only the app it was called on, but an intent
   naming another app's `component` or `package` launched that app's activity

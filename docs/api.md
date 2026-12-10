@@ -774,7 +774,7 @@ after a failed multi-step call, read before repeating it.
 | `not_allowed` | `no` | The app is not on the allow list. Ask the user to run nostrings allow with the app's name. |
 | `needs_approval` | `no` | No dialog could ask the user. Ask them, then they run the command in the message. |
 | `stopped` | `no` | The user or a time limit stopped the call. Don't redo it unless the user asks. |
-| `cancelled` | `no` | The call was cancelled before it ran (Escape or Stop). Don't redo it unless the user asks. |
+| `cancelled` | `no` | The call was stopped (Escape or Stop) before it ran or sent any input. Don't redo it unless the user asks. |
 | `open_on_phone` | `no` | The user has this app open on the phone. Nothing changed; ask them to close it, or use {foreground: true}. |
 | `open_in_other_session` | `no` | Another nostrings session has this app open. Wait for it to finish. |
 | `unsupported` | `no` | This device can't do this. Take another route. |

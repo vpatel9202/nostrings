@@ -1098,6 +1098,22 @@ export async function runMacSmoke({ keep = false, foreground = true } = {}) {
         firstMs != null && cancelled >= 20 && atStop > 0 && later === atStop && after === "ok",
         `${firstMs == null ? "no scroll event within 3 s" : `first scroll event after ${firstMs} ms${firstMs > 400 ? " (slow: the window may not have become key)" : ""}`}; ${outcomes.filter((o) => o === "ok").length} ran, ${cancelled} cancelled; scroll events ${atStop}, then ${later}; next request ${after}`,
       );
+      // A stop 20 ms in lands while the request is still setting up the
+      // background route (about 50 ms before its first scroll). It must
+      // answer "cancelled" when nothing reached the app, and ok only when
+      // something did: never ok with zero scroll events.
+      const from2 = since();
+      const one = raw.request("scroll", { pid: fixturePid, x: cx, y: cy, dy: 3, mode: "background", windowId: tree.window.windowId }).then(() => "ok", (e) => e.code);
+      await new Promise((r) => setTimeout(r, 20));
+      await raw.request("cancel");
+      const outcome = await one;
+      await new Promise((r) => setTimeout(r, 500));
+      const got = events(from2, "canvas.scroll").length;
+      step(
+        "a scroll stopped before it sent anything answers cancelled, not ok",
+        (outcome === "ok" && got > 0) || (outcome === "cancelled" && got === 0),
+        `answered ${outcome}; scroll events ${got}`,
+      );
     }
     if (!keep) await check("quit the app", `await fx.quit()`, "quit");
     fs.rmSync(dir, { recursive: true, force: true });
