@@ -506,6 +506,23 @@ Results (one session, then two at once, same boot): API 34, 35 and 37 passed
 every check in 3 runs in a row; API 36 passed in 1 of 3, failing only "web
 content reads" after the renderer crash.
 
+### Emulator CI, 2026-12-10
+
+API 34 failed once (run 48451650568, PR #99) at "drag moves the slider":
+the drag came back `failed`, then every read said `not_visible` until the
+next check pressed Back. The log could not say why: the smoke kept only the
+error's code line, and the workflow printed no event log or broker log.
+It did not reproduce: API 34 then passed 13 one-session runs in a row over
+two cold boots (runs 48458405296 and 48462473892). Since then:
+- A failing smoke cell reports its message as well as its code, and the
+  first one on an emulator saves where the fixture's activities, windows
+  and displays were (`<pid>-first-failure-state.txt` in `$NOSTRINGS_SMOKE_DUMP`).
+- The workflow prints the device broker's log (server starts and stops), the
+  fixture's lines from the event log, and input-dispatch errors.
+- By hand, the workflow takes `apis` (a JSON list) and `repeat` (one-session
+  runs per emulator, stopping at the first failure), for flake hunts:
+  `gh workflow run android-emulator.yml -f apis='[34]' -f repeat=8`.
+
 ### Android support matrix
 
 What has run, per device and Android version. Hidden-screen sessions need

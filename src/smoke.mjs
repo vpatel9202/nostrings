@@ -288,10 +288,31 @@ export async function runAndroidSmoke({ serial, keep = false } = {}) {
   const before = await watch();
   // The fixture is ours: skip its dialog. Ask-first apps and a locked phone still ask.
   const mcp = client({ ...process.env, NOSTRINGS_APPROVAL: "allow-all" });
-  // Runs `code` and parses the JSON its last line prints.
+  // On an emulator in CI: the first failing cell also saves where the
+  // fixture's activities and windows were right then (display, task, state),
+  // so a flake that leaves the hidden screen can be traced from the job log.
+  let snapped = false;
+  const snapshot = async (why) => {
+    if (snapped || !emulator || !process.env.NOSTRINGS_SMOKE_DUMP) return;
+    snapped = true;
+    const wanted = /Display #|displayId=|Task\{|Task id|ActivityRecord\{|Resumed|mFocused|visible=|state=|finishing/;
+    const activities = (await adb(["-s", transport, "shell", "dumpsys", "activity", "activities"]).catch((e) => e.message)).split("\n").filter((l) => wanted.test(l));
+    const windows = (await adb(["-s", transport, "shell", "dumpsys", "window", "displays"]).catch((e) => e.message)).split("\n").filter((l) => /Display:|mDisplayId|Window\{|mCurrentFocus|mFocusedApp|isVisible|mHasSurface/.test(l));
+    const displays = await adb(["-s", transport, "shell", "dumpsys", "display"]).catch((e) => e.message);
+    const virtual = displays.split("\n").filter((l) => /mDisplayId|nostrings:|mBaseDisplayInfo.*nostrings|state ON|state OFF/.test(l)).slice(0, 40);
+    dump("first-failure-state.txt", [`after: ${why}`, "== activities", ...activities.slice(0, 200), "== windows", ...windows.slice(0, 120), "== displays", ...virtual].join("\n") + "\n");
+  };
+  // Runs `code` and parses the JSON its last line prints. An error keeps both
+  // its message (the line above the last) and its last line (code and hint).
   const run = async (code) => {
     const reply = await mcp.js(code);
-    if (reply.isError) return { error: reply.text.trim().split("\n").at(-1) };
+    if (reply.isError) {
+      const lines = reply.text.trim().split("\n").filter((l) => l.trim() && !/^nostrings (warning|note)/.test(l));
+      const last = lines.at(-1) ?? "error";
+      const error = lines.length > 1 && /^\[\w+\] retry:/.test(last) ? `${last} (${lines.at(-2).trim().slice(0, 300)})` : last;
+      await snapshot(error);
+      return { error };
+    }
     try {
       return { ...JSON.parse(reply.text.trim().split("\n").at(-1)), images: reply.images.length };
     } catch {
