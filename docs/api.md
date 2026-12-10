@@ -572,8 +572,9 @@ a dialog on the Mac (zenity on Linux). Nothing is blocked outright: apps and
 screens that can move money, read messages or codes, or change the phone's
 settings (Play Store, Messages, Phone, Settings, wallets, password managers,
 authenticators, Google sign-in, permission prompts) ask first even under
-`allow-all`. A screen from one of them inside an approved app asks again, and
-acting on a locked phone asks once per session. `nostrings allow <package>`
+`allow-all`. A screen from one of them inside an approved app asks again
+(when an action lands on it; `activate`, which covers whatever was on top,
+does not ask for that), and acting on a locked phone asks once per session. `nostrings allow <package>`
 skips the dialog. Without a dialog, the error code is `needs_approval`.
 
 ```js

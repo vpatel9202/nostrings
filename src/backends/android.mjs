@@ -428,7 +428,9 @@ export class AndroidBackend extends EventEmitter {
       10_000,
     );
     if (info.locked) await authorizeLocked(common);
-    const inner = info.windowPackage;
+    // An activate brings the app to the front, so whatever is on top before
+    // it (Settings, say) is not acted on and needs no approval of its own.
+    const inner = method === "activate" ? null : info.windowPackage;
     if (inner && inner !== pkg && isAskFirst(inner)) {
       await authorize({ ...common, pkg: inner, name: info.windowLabel ?? this.names.get(inner), reason: `It is showing inside ${name ?? pkg}.` });
     }

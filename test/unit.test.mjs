@@ -1706,6 +1706,33 @@ test("js_reset: the next session waits for the old one's device to close (Androi
   });
 });
 
+test("Android: activate doesn't ask for the ask-first app it covers; a click on it does", async () => {
+  const { AndroidBackend } = await import("../src/backends/android.mjs");
+  const saved = process.env.NOSTRINGS_APPROVAL;
+  process.env.NOSTRINGS_APPROVAL = "allow-all";
+  try {
+    const sent = [];
+    const asked = [];
+    const b = new AndroidBackend({ serial: "emulator-5554", prompt: async (q) => (asked.push(q.detail), null) });
+    b.child = {
+      write(line) {
+        const { id, method } = JSON.parse(line);
+        sent.push(method);
+        const result = method === "inspect" ? { locked: false, windowPackage: "com.android.settings" } : {};
+        setImmediate(() => b.pending.get(id)?.resolve(result));
+      },
+    };
+    await b.request("activate", { pid: "com.nostrings.fixture", screen: "phone" });
+    assert.deepEqual(asked, []);
+    assert.deepEqual(sent, ["inspect", "activate"]);
+    await assert.rejects(b.request("click", { pid: "com.nostrings.fixture", screen: "phone", x: 10, y: 10 }), { code: "needs_approval" });
+    assert.equal(asked.length, 1);
+    assert.match(asked[0], /com\.android\.settings/);
+  } finally {
+    if (saved == null) delete process.env.NOSTRINGS_APPROVAL; else process.env.NOSTRINGS_APPROVAL = saved;
+  }
+});
+
 test("Android: close() asks the server to close the session and waits for its reply", async () => {
   const { AndroidBackend } = await import("../src/backends/android.mjs");
   const fakeConn = ({ fail = false } = {}) => ({
