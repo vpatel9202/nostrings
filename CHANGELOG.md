@@ -6,11 +6,12 @@
   did close (bead ns-ltx; both panel checks in the 2026-12-10 `smoke
   --macos` run). It told the field had closed by counting text fields in the
   panel, but the panel lists file names as text fields, so going to a folder
-  with more files looked like the field was still there. It now finds the
-  field by the path typed into it and waits for that to go, falling back to
-  the count when the tree does not show the typed path. Unit tested with a
+  with more files looked like the field was still there. Fields inside the
+  file list no longer count, and the field is found by the path typed into
+  it (case-insensitive; `/private/var/...` matches `/var/...`). The error
+  now lists the panel's fields, and `smoke --macos` closes a panel a failed
+  check left up so the next check is not failed by it. Unit tested with a
   fake panel; not yet run on a Mac.
-
 - `app.dom` (macOS): read a Chromium or Electron app's web pages through
   DevTools when the accessibility tree is too thin: `targets()`,
   `query(selector)` (tag, text, attributes, value, visibility, rect),

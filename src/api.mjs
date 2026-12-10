@@ -221,24 +221,44 @@ export function filePanel(nodes, { rootIsPanel = false } = {}) {
   return null;
 }
 
-// Sheets and editable fields inside the panel: Cmd+Shift+G adds one (the
-// Go to Folder sheet and its path field) and Return takes it away. Fields
-// in the document behind the panel do not count.
+// The panel's nodes outside its file lists. The list shows each file name as
+// a text field, so the fields in it change with the folder, not with Go to
+// Folder; the Go to field and its sheet are never inside a list.
+function outsideLists(panel) {
+  const out = [];
+  let listDepth = Infinity;
+  for (const n of panel?.inside ?? []) {
+    if (n.depth > listDepth) continue;
+    listDepth = FILE_LIST_ROLES.has(n.role) ? n.depth : Infinity;
+    out.push(n);
+  }
+  return out;
+}
+
+const isEditable = (n) => n.role === "text field" || n.role === "combo box";
+
+// Sheets and editable fields inside the panel, outside its file lists:
+// Cmd+Shift+G adds one (the Go to Folder sheet and its path field) and
+// Return takes it away. Fields in the document behind the panel do not count.
 export function goToCount(panel) {
-  return (panel?.inside ?? []).filter((n) => n.role === "sheet" || n.role === "text field" || n.role === "combo box").length;
+  return outsideLists(panel).filter((n) => n.role === "sheet" || isEditable(n)).length;
 }
 
 // The Go to Folder field in the panel, found by the path typed into it, or
-// undefined. Counting fields cannot tell when it closed: the panel's file
-// list shows each name as a text field, so going to a folder with more files
-// adds fields as the Go to field goes away. A value that ends with the path
-// still matches ("/private/var/..." for "/var/...", a trailing "/" added by
-// autocomplete); a file name in the list does not.
+// undefined. A value that ends with the path still matches
+// ("/private/var/..." for "/var/...", a trailing "/" added by autocomplete,
+// a case fix); the Save As field and file names in the list do not.
 export function goToField(panel, path) {
-  const strip = (s) => String(s ?? "").trim().replace(/\/+$/, "");
+  const strip = (s) => String(s ?? "").trim().replace(/\/+$/, "").toLowerCase();
   const want = strip(path);
   if (!want) return undefined;
-  return (panel?.inside ?? []).find((n) => (n.role === "text field" || n.role === "combo box") && !isNameField(n) && strip(n.value).endsWith(want));
+  return outsideLists(panel).find((n) => isEditable(n) && !isNameField(n) && strip(n.value).endsWith(want));
+}
+
+// The panel's editable fields, for an error message: what the tree showed.
+function panelFields(panel) {
+  const fields = outsideLists(panel).filter(isEditable).map((n) => `${n.role}${n.label ? ` "${n.label}"` : ""}=${JSON.stringify(String(n.value ?? "").slice(0, 80))}`);
+  return fields.length ? fields.join(", ") : "none";
 }
 
 export class App {
@@ -1543,8 +1563,10 @@ export class App {
       const typed = Boolean(goToField(await readPanel(), go));
       await this.#deliver("keys", { chords: parseKeys("Return") }, fg);
       const closed = (p) => p && (typed ? !goToField(p, go) : goToCount(p) <= before);
-      if (!(await poll(closed, t.goToClose))) {
-        const error = new Error(`app.choosePath(): the Go to Folder field is still open after Return, so the panel did not go to ${JSON.stringify(go)}. The folder may not exist. Press Escape to close the field.`);
+      let last = null;
+      if (!(await poll((p) => closed((last = p)), t.goToClose))) {
+        const seen = `Fields in the panel: ${panelFields(last)}; ${typed ? "found the field by the typed path" : `typed path not seen, went by field count (${goToCount(last)}, ${before} before Go to Folder)`}.`;
+        const error = new Error(`app.choosePath(): the Go to Folder field is still open after Return, so the panel did not go to ${JSON.stringify(go)}. The folder may not exist. Press Escape to close the field. ${seen}`);
         error.code = "go_to_folder_failed";
         withRetry(error);
         throw error;
