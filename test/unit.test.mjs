@@ -2036,6 +2036,7 @@ function effectApp({ drop = false, effectCheck, nodes: extra, truncated = false,
         calls.push(method);
         if (method === "windows") return [{ index: 0, windowId: 7, frame: [0, 0, 200, 300], scale: 2, title: "Counter", focused: true }];
         if (method === "axTree") {
+          if (state.failRead) { const e = state.failRead; state.failRead = null; throw e; }
           if (state.late) { state.late = false; state.count += 1; }
           if (abort?.armed) throw Object.assign(new Error("stopped by user"), { name: "Stopped" });
           return { window: { title: "Counter", windowId: 7 }, nodes: nodes(), truncated };
@@ -2137,6 +2138,44 @@ test("a baseline from a plain read or a no-change check is not read again before
   reads = calls.filter((c) => c === "axTree").length;
   await app.click(2);
   assert.equal(calls.filter((c) => c === "axTree").length - reads, 2);
+});
+
+test("the re-read after a changed check: a failed read skips the check, a stop stops, an old baseline is not re-read", async () => {
+  {
+    const { app, state, printed } = effectApp();
+    await app.getAXState();
+    await app.click(2);
+    state.failRead = new Error("app closed");
+    state.drop = true;
+    await app.click(2); // the action still runs, unchecked
+    assert.equal(app.lastEffect, null);
+    assert.deepEqual(noEffect(printed), []);
+  }
+  {
+    const { app, state } = effectApp();
+    await app.getAXState();
+    await app.click(2);
+    state.failRead = Object.assign(new Error("stopped by user"), { name: "Stopped" });
+    const count = state.count;
+    await assert.rejects(app.click(2), (e) => e.name === "Stopped");
+    assert.equal(state.count, count); // stopped before the click
+  }
+  {
+    const { app, state, calls } = effectApp();
+    await app.getAXState();
+    await app.click(2);
+    const realNow = Date.now;
+    try {
+      Date.now = () => realNow() + 61_000;
+      const reads = calls.filter((c) => c === "axTree").length;
+      await app.click(2);
+      assert.equal(calls.filter((c) => c === "axTree").length, reads);
+    } finally {
+      Date.now = realNow;
+    }
+    assert.equal(app.lastEffect, null);
+    assert.ok(state.count >= 2);
+  }
 });
 
 test("effectChanges names window, title and window-list changes and caps the lines", () => {

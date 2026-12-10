@@ -344,11 +344,11 @@ export class App {
     this.lastEffectChanges = null;
     let before = this.#seen;
     // A baseline the last check took as soon as it saw a change may be
-    // half-way: the app can still be updating (a status line set on the
-    // next run-loop turn). Compared as is, that later update would make
-    // this action read as "changed" whatever it did (ns-3d8). Read it again
-    // now, before the action.
-    if (check && before?.settled === false && this.#ctx.config.effectCheck !== false && Date.now() - before.at <= EFFECT_BASELINE_MS) {
+    // half-way: the app can still be updating (an async status line, an
+    // animation). Compared as is, that later update would make this action
+    // read as "changed" whatever it did. Read it again now, before the
+    // action. (An update that lands after this read can still race.)
+    if (check && before?.settled === false && Date.now() - before.at <= EFFECT_BASELINE_MS) {
       try {
         before = await this.#effectState(check.window);
       } catch (error) {

@@ -839,7 +839,13 @@ export async function runMacSmoke({ keep = false, foreground = true } = {}) {
     await check("checkbox through accessibility", `await fx.click((await fx.find({role: "checkbox", label: "Subscribe"})).index)`, "checkbox");
     // The effect check: a click that changes the window says nothing; a
     // click on a plain label (nothing handles it) prints the notice.
-    const effect = await run(`await fx.getAXState({emit: false}); await fx.click((await fx.find({role: "checkbox", label: "Subscribe"})).index); const toggled = fx.lastEffect; await fx.click((await fx.find({role: "text", text: "Color:"})).index); JSON.stringify({toggled, label: fx.lastEffect, labelChanges: fx.lastEffectChanges})`);
+    // The label is clicked once first: the first pointer click can make the
+    // window key or move focus, a real change. The second click on it is the
+    // one checked (ns-3d8). The fixture logs window.key without touching
+    // its status line, for the same reason.
+    const label = `await fx.click((await fx.find({role: "text", text: "Color:"})).index)`;
+    await run(`${label}; await new Promise((r) => setTimeout(r, 500))`);
+    const effect = await run(`await fx.getAXState({emit: false}); await fx.click((await fx.find({role: "checkbox", label: "Subscribe"})).index); const toggled = fx.lastEffect, toggledChanges = fx.lastEffectChanges; ${label}; JSON.stringify({toggled, label: fx.lastEffect, labelChanges: fx.lastEffectChanges, labelRoute: fx.lastRoute, toggledChanges})`);
     step("effect check: a checkbox click is \"changed\", a click on a label prints the no-change notice", !effect.isError && /"toggled":"changed"/.test(effect.text) && /"label":"none"/.test(effect.text) && (effect.text.match(/\(no visible change/g) ?? []).length === 1, effect.text.slice(0, 800));
     await check("type any characters (accents, emoji, CJK)", `await fx.click((await fx.find({id: "name"})).index); await fx.pressKey("super+a BackSpace"); await fx.typeText("Zoë 🎉 東京")`, "text", (e) => e.value === "Zoë 🎉 東京");
     await check("paste long text, clipboard put back", `await fx.click((await fx.find({id: "notes"})).index); await fx.paste("${"lorem ipsum ".repeat(20).trim()} ✓")`, "notes", (e) => e.value.endsWith("✓"));
