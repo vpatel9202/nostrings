@@ -1049,8 +1049,9 @@ export async function runMacSmoke({ keep = false, foreground = true } = {}) {
         raw.request("scroll", { pid: fixturePid, x: cx, y: cy, dy: 3, mode: "background", windowId: tree.window.windowId }).then(() => "ok", (e) => e.code),
       );
       // Stop once the first scroll has landed, not after a fixed delay. The
-      // first background request can spend over 400 ms making the window key
-      // before it posts anything; a stop in that time drops its events but
+      // first background request can spend over 400 ms before it posts
+      // anything when the helper cannot confirm the window became key (a
+      // leftover sheet, for one); a stop in that time drops its events but
       // still answers "ok", which read as "1 ran, scroll events 0" (ns-2sk).
       let firstMs = null;
       while (Date.now() - started < 3000) {
@@ -1068,7 +1069,7 @@ export async function runMacSmoke({ keep = false, foreground = true } = {}) {
       step(
         "a burst of 40 scrolls, then stop: the rest are dropped and nothing arrives after",
         firstMs != null && cancelled >= 20 && atStop > 0 && later === atStop && after === "ok",
-        `${firstMs == null ? "no scroll event within 3 s" : `first scroll event after ${firstMs} ms`}; ${outcomes.filter((o) => o === "ok").length} ran, ${cancelled} cancelled; scroll events ${atStop}, then ${later}; next request ${after}`,
+        `${firstMs == null ? "no scroll event within 3 s" : `first scroll event after ${firstMs} ms${firstMs > 400 ? " (slow: the window may not have become key)" : ""}`}; ${outcomes.filter((o) => o === "ok").length} ran, ${cancelled} cancelled; scroll events ${atStop}, then ${later}; next request ${after}`,
       );
     }
     if (!keep) await check("quit the app", `await fx.quit()`, "quit");
