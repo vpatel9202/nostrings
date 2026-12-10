@@ -145,9 +145,17 @@ export function checkParams(params, depth = 0, maxNumber = MAX_NUMBER) {
   return out;
 }
 
-function routeOf(result) {
+// macOS input requests that send events; without mode "background" they go
+// to the system at a screen point (pointer ones move the real cursor).
+const HOST_INPUT = new Set(["click", "scroll", "drag", "hover", "gesture", "keys", "type", "insertText"]);
+
+// The route for the action log. The helper names background and
+// accessibility routes; foreground input reports none, so it is named here.
+export function routeOf(result, method, params) {
   const route = isPlainObject(result) && typeof result.route === "string" ? result.route.slice(0, 100) : null;
-  return route ? { route: result.focusRestored ? `${route} (focus restored)` : route } : {};
+  if (route) return { route: result.focusRestored ? `${route} (focus restored)` : route };
+  if (HOST_INPUT.has(method) && params?.mode !== "background") return { route: "foreground" };
+  return {};
 }
 
 function coded(message, code) {
@@ -636,7 +644,7 @@ export class Broker {
       };
       if (error) record.error = { code: typeof error?.code === "string" ? error.code.slice(0, 60) : "failed", message: String(error?.message ?? error) };
       else {
-        Object.assign(record, routeOf(result));
+        Object.assign(record, target === "host" ? routeOf(result, method, p) : routeOf(result));
         record.result = resultSummary(result);
         if (imageRef) record.imageRef = imageRef;
       }
@@ -713,7 +721,7 @@ export class Broker {
       const result = await this.#host.request(method, params);
       if (["listApps", "resolveApp", "launch", "open"].includes(method)) this.#remember(result);
       if (Number.isInteger(params.pid) && PID_GATED.has(method)) this.#authorizedPids.add(params.pid);
-      if (entry) this.#log({ ...entry, ...routeOf(result) });
+      if (entry) this.#log({ ...entry, ...routeOf(result, method, params) });
       this.#noteLateFocus(params, result);
       return result;
     } catch (error) {

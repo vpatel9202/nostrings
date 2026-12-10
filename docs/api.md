@@ -536,8 +536,10 @@ other apps. Escape stops any script, but only when the user has granted Input
 Monitoring. Do not continue GUI work until the user asks.
 On the foreground route a script brings an app forward at most once per call.
 Every action is appended to `~/.nostrings/actions.log` when it ends, with the
-route it took or the error code it failed with (typed text is logged as a
-length only).
+route it took (`background`, `accessibility`, `foreground`, ...) or the error
+code it failed with (typed text is logged as a length only). Clicks, scrolls,
+drags and hovers logged as `foreground` are the ones that moved the real
+pointer.
 
 ### Several sessions, one app
 
