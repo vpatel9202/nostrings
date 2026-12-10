@@ -34,13 +34,7 @@ export class Session {
     // After reset() the old session's apps may still be open on a phone's
     // hidden screen until its server hears the session end; this session's
     // first getApp would find them (open_in_other_session). Wait, capped.
-    if (this.#previous) {
-      const previous = this.#previous;
-      let timer;
-      await Promise.race([previous, new Promise((r) => (timer = setTimeout(r, DRAIN_WAIT_MS)))]);
-      clearTimeout(timer);
-      if (this.#previous === previous) this.#previous = null;
-    }
+    await this.#drain();
     const runner = await this.#launch();
     const broker = new Broker({
       runner,
@@ -62,8 +56,21 @@ export class Session {
     return broker;
   }
 
+  // Waits, at most DRAIN_WAIT_MS, for earlier brokers' backends to close.
+  async #drain() {
+    const previous = this.#previous;
+    if (!previous) return;
+    let timer;
+    await Promise.race([previous, new Promise((r) => (timer = setTimeout(r, DRAIN_WAIT_MS)))]);
+    clearTimeout(timer);
+    if (this.#previous === previous) this.#previous = null;
+  }
+
   async #broker() {
     if (this.broker && !this.broker.closed) return this.broker;
+    // A broker that stopped itself (a runner line over the limit) may not
+    // have reported its exit yet; wait for its backends all the same.
+    if (this.broker?.closed) this.#previous = Promise.allSettled([this.#previous, this.broker.drained]);
     this.starting ??= this.#start().finally(() => {
       this.starting = null;
     });
@@ -138,9 +145,12 @@ export class Session {
       );
     }
     if (drains.length) this.#previous = Promise.allSettled([this.#previous, ...drains]);
+    // Settles once the old session's backends are closed (capped), for a
+    // caller that drops this Session and starts another (the CLI daemon).
+    return this.#drain();
   }
 
   close() {
-    this.reset();
+    return this.reset();
   }
 }

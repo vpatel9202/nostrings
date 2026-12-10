@@ -1697,6 +1697,9 @@ test("js_reset: the next session waits for the old one's device to close (Androi
       const result = await session.run(cell);
       assert.ok(result.ok, JSON.stringify(result));
       assert.deepEqual(events, ["call 1", "close 1", "closed 1", "call 2"]);
+      // reset() itself settles once the device is closed (the CLI daemon waits on it).
+      await session.reset();
+      assert.equal(events.at(-1), "closed 2");
     } finally {
       session.reset();
     }
