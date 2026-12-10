@@ -215,6 +215,28 @@ const NOTIFICATIONS = "android:notifications"; // the approval key for reading t
 const APP_FUNCTIONS = "android:appfunctions"; // the approval key for listing app functions
 const PACKAGE_NAME = /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$/;
 
+// The packages an intent spec names on its own: the package of its
+// `component` ("pkg/.Activity") and its `package`. An activate approves only
+// its app (pid), so an intent that names another package is refused: it
+// would launch that app's activity with no approval of its own (the server
+// pins an intent that names none to pid). ui.device().open(intent) resolves
+// the target app first and asks for it.
+export function intentPackages(spec) {
+  if (spec == null) return [];
+  if (typeof spec !== "object" || Array.isArray(spec)) throw codedError("An intent must be an object: {action, data, type, component, categories, extras}", "bad_request");
+  const out = [];
+  if ("component" in spec) {
+    const [pkg, cls] = typeof spec.component === "string" ? spec.component.split("/") : [];
+    if (!PACKAGE_NAME.test(pkg ?? "") || !cls) throw codedError(`Not a component ("package/.Activity"): ${spec.component}`, "bad_request");
+    out.push(pkg);
+  }
+  if ("package" in spec) {
+    if (typeof spec.package !== "string" || !PACKAGE_NAME.test(spec.package)) throw codedError(`Not a package name: ${spec.package}`, "bad_request");
+    out.push(spec.package);
+  }
+  return out;
+}
+
 // `cmd app_function list-app-functions` prints {package: [{<metadata doc>:
 // {functionId: [id], enabledByDefault: [bool], schemaName: [...], ...}}]}.
 // Returns [{package, id, enabled, schema}].
@@ -410,8 +432,15 @@ export class AndroidBackend extends EventEmitter {
   async #gate(method, params) {
     const pkg = params.pid;
     if (typeof pkg !== "string" || !pkg) throw codedError(`${method} needs an app (pid)`, "bad_request");
+    // A package name only: the server passes it to `am`, which would read a
+    // "pkg/.Activity" or "intent:..." argument as another app's activity.
+    if (!PACKAGE_NAME.test(pkg)) throw codedError(`Not a package name: ${pkg}`, "bad_request");
     const common = { client: this.client, device: this.label, approved: this.approved, ...(this.prompt ? { prompt: this.prompt } : {}) };
     const name = this.names.get(pkg);
+    if (method === "activate") {
+      const other = intentPackages(params.intent).find((p) => p !== pkg);
+      if (other) throw codedError(`app.open() on ${name ?? pkg} cannot open an intent for ${this.names.get(other) ?? other}; use ui.device().open(intent), which opens it in ${other} and asks for that app`, "bad_request");
+    }
     await authorize({ ...common, pkg, name });
     if (!ACTING.has(method)) {
       // A hidden screen runs behind the lock screen, so reading it while the

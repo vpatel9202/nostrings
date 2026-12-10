@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- Security (Android): `app.open(intent)` no longer opens another app's
+  screen. The approval covered only the app it was called on, but an intent
+  naming another app's `component` or `package` launched that app's activity
+  unasked (an ask-first app included). Such an intent now throws
+  `bad_request` on the computer before anything reaches the phone, and the
+  server on the phone refuses it as a backstop; `phone.open(intent)` still
+  opens it, asking for the app that handles it. The app's own name must now
+  be a package name too (`am` read `pkg/.Activity` or an `intent:` URI there
+  as another app's activity), and an intent pinned to the app is passed with
+  `am start -p`: as `am`'s final argument the package ended option parsing,
+  so extras were likely dropped (read in AOSP `Intent.parseCommandArgs`, not
+  run). Found by code review. Unit tested; `smoke --android` checks the
+  refusal and a `phone.open(link)` through the pinned intent. The server's
+  own refusal is compiled in CI but no test reaches it past the host's.
+
 - No-effect check: after a `"changed"` check, the next checked action
   reads the window again before it runs, so an update the app makes a
   moment after the first action (an async status line) is less likely to

@@ -413,6 +413,14 @@ JSON.stringify({ row0: /button "Row 0"/.test(t), first: t.match(/button "(Row \\
       step("the list's line counts all 200 rows, not only those on screen", /\(200 rows\b/.test(listLine.line ?? ""), listLine.error ?? listLine.line);
     }
 
+    // An intent naming another app's activity: refused before it reaches the
+    // phone (the approval covers the fixture only), so nothing opens.
+    const other = await run(`
+let code = null;
+try { await fx.open({ component: "com.android.settings/.Settings" }); } catch (e) { code = e.code; }
+JSON.stringify({ code, here: /text field/.test(await tree()) });`);
+    step("app.open refuses an intent for another app", other.code === "bad_request" && other.here === true, other.error ?? `code ${other.code}, fixture still read: ${other.here}`);
+
     const shot = await run(`
 const img = await fx.getScreenshot({ format: "png" });
 // A blank or one-color frame would mean nothing was captured: count distinct
@@ -431,6 +439,15 @@ for (let i = 0; i < 12 && !code; i++) {
 }
 JSON.stringify({ code });`);
     step("Back leaves the app, and a read says not_visible", gone.code === "not_visible", gone.error ?? `code ${gone.code}`);
+
+    // A link the fixture alone handles: phone.open resolves it, asks for the
+    // fixture, and sends an intent pinned to it (am start -p). Back again after.
+    const link = await run(`
+const viaLink = await phone.open("nostrings-fixture://open");
+const linked = { pkg: viaLink.bundleId, screen: viaLink.screen, ok: /text field/.test(await viaLink.getAXState({ emit: false, disableDiffing: true })) };
+await viaLink.pressKey("Back");
+JSON.stringify(linked);`);
+    step("phone.open(link) opens the app that handles it (a pinned intent)", link.pkg === FIXTURE_PACKAGE && link.ok === true, link.error ?? `${link.pkg} on ${link.screen} screen, fixture read: ${link.ok}`);
 
     if (hello.screen === "hidden") {
       const after = await watch();
