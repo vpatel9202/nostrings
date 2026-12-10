@@ -10,8 +10,17 @@
   file list no longer count, and the field is found by the path typed into
   it (case-insensitive; `/private/var/...` matches `/var/...`). The error
   now lists the panel's fields, and `smoke --macos` closes a panel a failed
-  check left up so the next check is not failed by it. Unit tested with a
+  open check left up so the save check is not failed by it. Unit tested with a
   fake panel; not yet run on a Mac.
+- macOS: `app.window().fullScreen()` and `restore()` throw the new code
+  `sheet_open` when the change fails while a sheet (a dialog or file panel)
+  is open on the window, instead of only "Setting AXFullScreen failed
+  (AXError -25200)". When the write fails for another reason and the state
+  is still wrong 1 s later, the helper presses the window's full screen
+  button and waits up to 3 s for the change. `smoke --macos`
+  closes a sheet left open by a failed panel check before its full-screen
+  checks (bead ns-xhe). The cause is inferred from the 2026-12-10 run, where
+  the save panel check failed just before; not yet run on a Mac.
 - `app.dom` (macOS): read a Chromium or Electron app's web pages through
   DevTools when the accessibility tree is too thin: `targets()`,
   `query(selector)` (tag, text, attributes, value, visibility, rect),

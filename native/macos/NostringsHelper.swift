@@ -1772,6 +1772,32 @@ func windowAction(_ params: [String: Any]) throws -> [String: Any] {
         guard let button: AXUIElement = axAttr(window, attr) else { throw HelperError("The window has no \(attr.replacingOccurrences(of: "AX", with: "").lowercased())", code: "action_failed") }
         AXUIElementPerformAction(button, kAXPressAction as CFString)
     }
+    // AppKit appears to refuse full screen while a sheet (a dialog or file
+    // panel attached to the window) is open, and AX says only -25200
+    // (kAXErrorFailure). Write first; on failure name that case. For a window
+    // that refuses the attribute otherwise, try its green button, but only if
+    // the state is still wrong after a moment (a failed write can still land).
+    func setFullScreen(_ on: Bool) throws {
+        func isOn() -> Bool? { axAttr(window, "AXFullScreen") as Bool? }
+        if isOn() == on { return }
+        let err = AXUIElementSetAttributeValue(window, "AXFullScreen" as CFString, on ? kCFBooleanTrue : kCFBooleanFalse)
+        if err == .success { return }
+        if axChildren(window).contains(where: { axRole($0) == "AXSheet" }) {
+            throw HelperError("Setting AXFullScreen failed (AXError \(err.rawValue)) while the window has a sheet open (a dialog or file panel attached to it); macOS appears not to change full screen until it closes. Close the sheet first, then try again.", code: "sheet_open")
+        }
+        for _ in 0..<10 {
+            if isOn() == on { return }
+            usleep(100_000)
+        }
+        if let button: AXUIElement = axAttr(window, "AXFullScreenButton") {
+            AXUIElementPerformAction(button, kAXPressAction as CFString)
+            for _ in 0..<30 {
+                if isOn() == on { return }
+                usleep(100_000)
+            }
+        }
+        throw HelperError("Setting AXFullScreen failed (AXError \(err.rawValue)), and the full screen button did not change it either; the window may not allow full screen.", code: "action_failed")
+    }
     switch op {
     case "move":
         var p = CGPoint(x: try params.requireDouble("x"), y: try params.requireDouble("y"))
@@ -1782,12 +1808,12 @@ func windowAction(_ params: [String: Any]) throws -> [String: Any] {
     case "minimize": try set(kAXMinimizedAttribute, kCFBooleanTrue)
     case "restore":
         if (axAttr(window, kAXMinimizedAttribute) as Bool?) == true { try set(kAXMinimizedAttribute, kCFBooleanFalse) }
-        if (axAttr(window, "AXFullScreen") as Bool?) == true { try set("AXFullScreen", kCFBooleanFalse) }
+        if (axAttr(window, "AXFullScreen") as Bool?) == true { try setFullScreen(false) }
         AXUIElementPerformAction(window, kAXRaiseAction as CFString)
     case "raise": AXUIElementPerformAction(window, kAXRaiseAction as CFString)
     case "close": try press(kAXCloseButtonAttribute)
     case "zoom": try press(kAXZoomButtonAttribute)
-    case "fullScreen": try set("AXFullScreen", (params.bool("on") ?? true) ? kCFBooleanTrue : kCFBooleanFalse)
+    case "fullScreen": try setFullScreen(params.bool("on") ?? true)
     default: throw HelperError("Unknown window operation \(op)", code: "bad_request")
     }
     usleep(250_000)
