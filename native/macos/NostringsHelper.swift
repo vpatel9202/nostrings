@@ -1941,9 +1941,14 @@ func gesture(_ params: [String: Any]) throws -> [String: Any] {
             e?.setIntegerValueField(.eventSourceUserData, value: syntheticMarker)
             return e
         }
-        // Stops with the rest of the request's input on a cancel.
-        func send(_ e: CGEvent?) {
-            guard let e = e, !workCancelled() else { return }
+        // Stops with the rest of the request's input on a cancel; the two
+        // end events still go out once a begin did, like a release, so the
+        // app is not left inside an open gesture.
+        var began = false
+        func send(_ e: CGEvent?, ending: Bool = false) {
+            guard let e = e else { return }
+            if workCancelled() && !(ending && began) { return }
+            began = true
             if let route = backgroundRoute { route.postScroll(e) } else { noteSent(e); e.post(tap: .cghidEventTap) }
         }
         // The trackpad wraps its scrolls in gesture events (type 29, scroll).
@@ -1965,8 +1970,8 @@ func gesture(_ params: [String: Any]) throws -> [String: Any] {
             send(scrollEvent(per.0, per.1, phase: 2))                           // changed
             usleep(useconds_t(ms * 1000 / steps))
         }
-        send(scrollEvent(0, 0, phase: 4))                                       // ended
-        send(gestureEvent(phase: 4))
+        send(scrollEvent(0, 0, phase: 4), ending: true)                         // ended
+        send(gestureEvent(phase: 4), ending: true)
         return [:]
     }
     if kind == "smartMagnify" {
