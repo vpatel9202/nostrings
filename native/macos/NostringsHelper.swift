@@ -1783,7 +1783,7 @@ func windowAction(_ params: [String: Any]) throws -> [String: Any] {
         let err = AXUIElementSetAttributeValue(window, "AXFullScreen" as CFString, on ? kCFBooleanTrue : kCFBooleanFalse)
         if err == .success { return }
         if axChildren(window).contains(where: { axRole($0) == "AXSheet" }) {
-            throw HelperError("Setting AXFullScreen failed (AXError \(err.rawValue)) while the window has a sheet open (a dialog or file panel attached to it); macOS does not change full screen until it closes. Close the sheet first, then try again.", code: "sheet_open")
+            throw HelperError("Setting AXFullScreen failed (AXError \(err.rawValue)) while the window has a sheet open (a dialog or file panel attached to it); macOS appears not to change full screen until it closes. Close the sheet first, then try again.", code: "sheet_open")
         }
         for _ in 0..<10 {
             if isOn() == on { return }

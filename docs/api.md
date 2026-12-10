@@ -792,7 +792,7 @@ after a failed multi-step call, read before repeating it.
 | `no_file_panel` | `fix_first` | Nothing was typed. Open the file panel first. |
 | `no_devtools` | `fix_first` | No usable DevTools port. The user must start the app with --remote-debugging-port or turn on Chrome's toggle. |
 | `go_to_folder_missing` | `fix_first` | No path was typed. Read the tree to see what the panel shows. |
-| `sheet_open` | `fix_first` | Nothing changed. Close the sheet (dialog or file panel) on the window first. |
+| `sheet_open` | `fix_first` | Full screen did not change. Close the sheet (dialog or file panel) on the window first. |
 | `not_responding` | `check_first` | The app is busy or hung. Reads are safe to repeat after a wait; an action may still land, so read before repeating it. |
 | `action_failed` | `check_first` | Apps sometimes report a failure for an action that worked. Read before repeating it. |
 | `go_to_folder_failed` | `check_first` | The panel may be in another folder now. Read the tree before trying again. |
