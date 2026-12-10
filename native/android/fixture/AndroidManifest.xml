@@ -12,6 +12,12 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- A link only the fixture opens, for the smoke's phone.open check. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="nostrings-fixture" />
+            </intent-filter>
         </activity>
         <activity android:name=".Code" android:exported="false" />
         <activity android:name=".Web" android:exported="false" />

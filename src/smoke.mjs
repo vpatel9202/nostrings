@@ -440,6 +440,15 @@ for (let i = 0; i < 12 && !code; i++) {
 JSON.stringify({ code });`);
     step("Back leaves the app, and a read says not_visible", gone.code === "not_visible", gone.error ?? `code ${gone.code}`);
 
+    // A link the fixture alone handles: phone.open resolves it, asks for the
+    // fixture, and sends an intent pinned to it (am start -p). Back again after.
+    const link = await run(`
+const viaLink = await phone.open("nostrings-fixture://open");
+const linked = { pkg: viaLink.bundleId, screen: viaLink.screen, ok: /text field/.test(await viaLink.getAXState({ emit: false, disableDiffing: true })) };
+await viaLink.pressKey("Back");
+JSON.stringify(linked);`);
+    step("phone.open(link) opens the app that handles it (a pinned intent)", link.pkg === FIXTURE_PACKAGE && link.ok === true, link.error ?? `${link.pkg} on ${link.screen} screen, fixture read: ${link.ok}`);
+
     if (hello.screen === "hidden") {
       const after = await watch();
       step("the phone's screen kept focus", after.focus === before.focus, `top focused display ${before.focus} -> ${after.focus}`);

@@ -217,7 +217,9 @@ the fixture's approval skipped (ask-first apps and a locked phone still ask):
 7. `app.open` with an intent naming another app's activity (Settings) throws
    `bad_request` and the fixture is still what reads; then the screenshot is
    in the same pixel space as clicks.
-8. `Back` leaves the app, and the next read fails with `not_visible`.
+8. `Back` leaves the app, and the next read fails with `not_visible`. Then
+   `phone.open("nostrings-fixture://open")` (a link only the fixture handles)
+   opens the fixture through an intent pinned to it, and `Back` leaves again.
 9. The code screen: `typeText("123456")` into the first of six one-digit
    boxes fills all six. The web screen (a WebView): the heading reads, the
    link and the Greet button work, and typed text reaches the page.
