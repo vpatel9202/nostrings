@@ -54,6 +54,7 @@ export const RETRY = Object.freeze({
   no_file_panel: ["fix_first", "Nothing was typed. Open the file panel first."],
   no_devtools: ["fix_first", "No usable DevTools port. The user must start the app with --remote-debugging-port or turn on Chrome's toggle."],
   go_to_folder_missing: ["fix_first", "No path was typed. Read the tree to see what the panel shows."],
+  sheet_open: ["fix_first", "Full screen did not change. Close the sheet (dialog or file panel) on the window first."],
 
   // The action may have happened
   not_responding: ["check_first", "The app is busy or hung. Reads are safe to repeat after a wait; an action may still land, so read before repeating it."],
