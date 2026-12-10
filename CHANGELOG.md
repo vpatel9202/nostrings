@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- No-effect check: a click that followed a changed click could read as
+  "changed" because of an update the app made a moment after the first
+  click (a status line), so a dropped click got no notice. After a
+  `"changed"` check, the next checked action now reads the window again
+  before it runs. New `app.lastEffectChanges`: what a `"changed"` action
+  changed, up to 5 lines in a read's diff format. Found by the
+  `smoke --macos` label check (63 of 70 on 2026-12-10); unit-tested, the
+  Mac re-run is pending.
 - `app.dom` (macOS): read a Chromium or Electron app's web pages through
   DevTools when the accessibility tree is too thin: `targets()`,
   `query(selector)` (tag, text, attributes, value, visibility, rect),

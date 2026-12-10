@@ -345,7 +345,8 @@ Everything else is public API. No OpenAI, Anthropic, or other vendor binaries.
 - `app.pressKey("ctrl+a")` uses xdotool names (`super` is Cmd). `app.typeText("text\n")`.
   `app.typeSecret("github")` types a configured password the model never sees.
 - A click, `typeText` or `setValue` that leaves the window as it was prints
-  `(no visible change: ...)`; `app.lastEffect` is `"changed"`, `"none"` or `null`.
+  `(no visible change: ...)`; `app.lastEffect` is `"changed"`, `"none"` or `null`,
+  and `app.lastEffectChanges` lists what changed.
 - Errors say whether a retry is safe: `e.retry` is `safe`, `check_first`
   (the action may have happened), `fix_first` or `no`, with a one-line `e.hint`.
 - `app.getScreenshot()` is the only way to get an image; `app.ocr()` reads

@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
-import { App, choosePathTiming, effectFingerprint, filePanel, findWindow, pickWindow } from "../src/api.mjs";
+import { App, choosePathTiming, effectChanges, effectFingerprint, filePanel, findWindow, pickWindow } from "../src/api.mjs";
 import { diffTrees, formatTree, nodeRecord } from "../src/axformat.mjs";
 import { toImage, toScreen, viewFor } from "../src/geometry.mjs";
 import { parseChord, parseKeys } from "../src/keys.mjs";
@@ -2095,6 +2095,60 @@ test("an app that updates late is looked at again before the notice", async () =
   await click;
   assert.equal(app.lastEffect, "changed");
   assert.deepEqual(noEffect(printed), []);
+});
+
+test("lastEffectChanges says what a changed click changed, in a read's diff format", async () => {
+  const { app } = effectApp();
+  await app.getAXState();
+  await app.click(2);
+  assert.equal(app.lastEffect, "changed");
+  assert.deepEqual(app.lastEffectChanges, ['~1 text value="Count: 1"']);
+  // Reset by the next action, and null when nothing changed.
+  app.lastEffectChanges = ["stale"];
+  await app.pressKey("Escape");
+  assert.equal(app.lastEffectChanges, null);
+});
+
+test("an update that lands after a changed click is not counted against the next click (ns-3d8)", async () => {
+  // A checkbox click changes the window at once; the app's status line
+  // updates a moment later. The next click (on a label, which does
+  // nothing) must still print the notice, not read as "changed".
+  const { app, state, calls, printed } = effectApp();
+  await app.getAXState();
+  await app.click(2);
+  assert.equal(app.lastEffect, "changed");
+  state.late = true; // the late update lands before the next read
+  state.drop = true; // the next click does nothing
+  const reads = calls.filter((c) => c === "axTree").length;
+  await app.click(2);
+  assert.equal(app.lastEffect, "none");
+  assert.equal(noEffect(printed).length, 1);
+  // One read before the click (the new baseline), two after (0 and 300 ms).
+  assert.equal(calls.filter((c) => c === "axTree").length - reads, 3);
+});
+
+test("a baseline from a plain read or a no-change check is not read again before the action", async () => {
+  const { app, calls } = effectApp({ drop: true });
+  await app.getAXState();
+  let reads = calls.filter((c) => c === "axTree").length;
+  await app.click(2);
+  assert.equal(app.lastEffect, "none");
+  assert.equal(calls.filter((c) => c === "axTree").length - reads, 2);
+  reads = calls.filter((c) => c === "axTree").length;
+  await app.click(2);
+  assert.equal(calls.filter((c) => c === "axTree").length - reads, 2);
+});
+
+test("effectChanges names window, title and window-list changes and caps the lines", () => {
+  const tree = (title, values) => ({ window: { title, windowId: 7 }, nodes: values.map((value, k) => ({ i: k, d: 0, role: "AXStaticText", value })) });
+  const w = [{ windowId: 7, title: "A" }];
+  const a = effectFingerprint(w, tree("A", ["1"]), 7);
+  assert.deepEqual(effectChanges(a, effectFingerprint(w, tree("B", ["1"]), 7)), ['window title: "A" -> "B"']);
+  assert.deepEqual(effectChanges(a, effectFingerprint([...w, { windowId: 8, title: "Dialog" }], tree("A", ["1"]), 7)), ["the app's windows changed"]);
+  assert.deepEqual(effectChanges(a, effectFingerprint(w, tree("A", ["1"]), 8)), ["window: 7 -> 8"]);
+  const many = effectChanges(a, effectFingerprint(w, tree("A", ["x", "2", "3", "4", "5", "6", "7"]), 7));
+  assert.equal(many.length, 6);
+  assert.equal(many.at(-1), "(+2 more)");
 });
 
 test("the effect check needs a read first and adds no read when there was none", async () => {
