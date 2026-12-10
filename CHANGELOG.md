@@ -12,6 +12,14 @@
   now lists the panel's fields, and `smoke --macos` closes a panel a failed
   open check left up so the save check is not failed by it. Unit tested with a
   fake panel; not yet run on a Mac.
+- `smoke --macos`: the "burst of 40 scrolls, then stop" check now stops the
+  burst once the first scroll event reaches the fixture (up to 3 s), not
+  after a fixed 400 ms, and prints how long that took. In the 2026-12-10 run
+  the first background scroll was still making the window key when the stop
+  came, so it posted nothing but answered "ok" ("1 ran, scroll events 0";
+  bead ns-2sk). A save panel sheet left open by the failed check before it
+  likely slowed that step; the smoke now closes leftover sheets earlier
+  (ns-xhe). Inferred from the run's output; not yet run on a Mac.
 - macOS: `app.window().fullScreen()` and `restore()` throw the new code
   `sheet_open` when the change fails while a sheet (a dialog or file panel)
   is open on the window, instead of only "Setting AXFullScreen failed

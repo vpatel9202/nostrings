@@ -1047,10 +1047,20 @@ export async function runMacSmoke({ keep = false, foreground = true } = {}) {
       const node = tree.nodes.find((n) => n.id === "canvas");
       const [cx, cy] = [node.frame[0] + node.frame[2] / 2, node.frame[1] + node.frame[3] / 2];
       const from = since();
+      const started = Date.now();
       const burst = Array.from({ length: 40 }, () =>
         raw.request("scroll", { pid: fixturePid, x: cx, y: cy, dy: 3, mode: "background", windowId: tree.window.windowId }).then(() => "ok", (e) => e.code),
       );
-      await new Promise((r) => setTimeout(r, 400));
+      // Stop once the first scroll has landed, not after a fixed delay. The
+      // first background request can spend over 400 ms before it posts
+      // anything when the helper cannot confirm the window became key (a
+      // leftover sheet, for one); a stop in that time drops its events but
+      // still answers "ok", which read as "1 ran, scroll events 0" (ns-2sk).
+      let firstMs = null;
+      while (Date.now() - started < 3000) {
+        if (events(from, "canvas.scroll").length > 0) { firstMs = Date.now() - started; break; }
+        await new Promise((r) => setTimeout(r, 20));
+      }
       await raw.request("cancel");
       const outcomes = await Promise.all(burst);
       await new Promise((r) => setTimeout(r, 500));
@@ -1061,8 +1071,8 @@ export async function runMacSmoke({ keep = false, foreground = true } = {}) {
       const after = await raw.request("ping").then(() => "ok", (e) => e.code);
       step(
         "a burst of 40 scrolls, then stop: the rest are dropped and nothing arrives after",
-        cancelled >= 20 && atStop > 0 && later === atStop && after === "ok",
-        `${outcomes.filter((o) => o === "ok").length} ran, ${cancelled} cancelled; scroll events ${atStop}, then ${later}; next request ${after}`,
+        firstMs != null && cancelled >= 20 && atStop > 0 && later === atStop && after === "ok",
+        `${firstMs == null ? "no scroll event within 3 s" : `first scroll event after ${firstMs} ms${firstMs > 400 ? " (slow: the window may not have become key)" : ""}`}; ${outcomes.filter((o) => o === "ok").length} ran, ${cancelled} cancelled; scroll events ${atStop}, then ${later}; next request ${after}`,
       );
     }
     if (!keep) await check("quit the app", `await fx.quit()`, "quit");
