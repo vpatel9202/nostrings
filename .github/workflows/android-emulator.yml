@@ -85,7 +85,7 @@ jobs:
           grep -iE "lmkd|lowmemory|kill|sandboxed_process|privileged_process|has died|Process .* died|renderer|freez" smoke-dump/logcat.txt | grep -viE "variations" | tail -60 || true
           echo "== device broker log (server starts and stops)"; tail -40 smoke-dump/broker.log 2>/dev/null || true
           echo "== input dispatch problems"; grep -E "InputDispatcher|InputManager" smoke-dump/logcat.txt | grep -iE "drop|inject|fail|no touch|not found|timed out" | tail -40 || true
-          echo "== the fixture's activities and tasks (event log)"; grep -E "com\.nostrings\.fixture" smoke-dump/events.log | grep -E "wm_|am_" | tail -120 || true
+          echo "== the fixture's activities and tasks (event log)"; grep -F "com.nostrings.fixture" smoke-dump/events.log | tail -80 || true
           python3 - <<'PY' || true
           import base64, glob, struct, zlib
           for f in sorted(glob.glob("smoke-dump/*.raw")):
