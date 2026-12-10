@@ -107,7 +107,10 @@ the same prompt used 158 output tokens at `low` and 484 at `max`.
 
 Rows and file names carry `transport` (files get `-subscription` before the
 label). `--resume` refuses to mix transports, and `node report.mjs` reports API
-rows unless given `--transport subscription`.
+rows unless given `--transport subscription`. `--transport all` keeps both and labels each row with
+its transport (for `cu`, which only runs on the API, beside subscription
+rows). `--latest-wins` lets a rerun file replace earlier files' runs of the
+same setup, task, model, effort and transport, in the order the files are given.
 
 Subscription usage limits apply. A rejected rate-limit event ends the run as an
 API error.

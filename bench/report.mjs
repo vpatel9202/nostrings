@@ -3,7 +3,7 @@
 // results/chart.svg, and results/speed.svg. Medians are per task and setup
 // across reps.
 //
-//   node bench/report.mjs [--out results/v2] [--notes results/v2/notes.md] [results/raw/file.jsonl ...]
+//   node bench/report.mjs [--out results/v2] [--notes results/v2/notes.md] [--transport api|subscription|all] [--latest-wins] [results/raw/file.jsonl ...]
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
@@ -11,7 +11,7 @@ import { benchDir } from "./lib/env.mjs";
 import { median, p90, wilson } from "./lib/stats.mjs";
 import { TASKS } from "./lib/tasks.mjs";
 
-const { values: opts, positionals } = parseArgs({ options: { out: { type: "string" }, notes: { type: "string" }, transport: { type: "string", default: "api" } }, allowPositionals: true });
+const { values: opts, positionals } = parseArgs({ options: { out: { type: "string" }, notes: { type: "string" }, transport: { type: "string", default: "api" }, "latest-wins": { type: "boolean" } }, allowPositionals: true });
 const outDir = opts.out ? path.resolve(opts.out) : path.join(benchDir, "results");
 fs.mkdirSync(outDir, { recursive: true });
 const rawDir = path.join(benchDir, "results", "raw");
@@ -20,8 +20,18 @@ const files = positionals.length
   : fs.readdirSync(rawDir).filter((f) => f.endsWith(".jsonl")).map((f) => path.join(rawDir, f));
 // Header records and infrastructure failures (setup crashes, API errors past
 // the retries) are not runs of the task.
-const records = files
-  .flatMap((f) => fs.readFileSync(f, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)))
+// --latest-wins: a rerun file replaces earlier files' runs of the same setup,
+// task, model, effort and transport (files are taken in the order given), so
+// a cell rerun after a harness fix doesn't pool with the runs it supersedes.
+const cellKey = (r) => [r.setup, r.task, r.model, r.effort, r.transport ?? "api"].join("|");
+const perFile = files.map((f) => fs.readFileSync(f, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)));
+if (opts["latest-wins"]) {
+  const owner = new Map();
+  perFile.forEach((rs, i) => rs.forEach((r) => r.setup && owner.set(cellKey(r), i)));
+  perFile.forEach((rs, i) => rs.splice(0, rs.length, ...rs.filter((r) => !r.setup || owner.get(cellKey(r)) === i)));
+}
+const records = perFile
+  .flat()
   .filter((r) => r.setup && !r.infra)
   // Subscription runs are estimated costs on a different transport; never pooled with API runs.
   // --transport all keeps both and labels each row with its transport, for a
