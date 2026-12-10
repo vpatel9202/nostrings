@@ -272,9 +272,11 @@ Spend and restarts:
   reached the app, counted from nostrings' action log
   (`~/.nostrings/actions.log`, lines from the benchmark's own sessions while
   the run was watched), and how many clicks, scrolls, drags, hovers or
-  gestures took the foreground route, the only one that moves the real
-  pointer. A run with `cursorMoved` and `foregroundPointer: 0` moved the
-  cursor some other way (the harness, the system, someone at the Mac).
+  gestures took the foreground route (failed ones included, since they may
+  have moved it first), the route that moves the real pointer; background
+  input is posted to the app's process and leaves it alone. A run with
+  `cursorMoved` and `foregroundPointer: 0` most likely moved the cursor some
+  other way (the harness, the system, someone at the Mac).
 - `infra`: true for runs that say nothing about the tool
 - `reads` (nostrings only): `fullReads`, `diffReads`, `noChangeReads`,
   `reprints` (a full tree printed again for a window already printed), and

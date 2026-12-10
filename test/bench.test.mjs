@@ -84,9 +84,11 @@ test("action-log routes: the run's bench lines, foreground pointer input counted
   ];
   assert.deepEqual(foldRoutes(lines, from, to), {
     routes: { background: 1, accessibility: 1, foreground: 3 },
-    foregroundPointer: 2,
+    foregroundPointer: 3,
   });
   assert.equal(foldRoutes([line(500, { action: "click" })], from, to), null);
+  const oracle = JSON.stringify({ action: "click", ts: at(2000), client: "nostrings bench oracle" });
+  assert.equal(foldRoutes([oracle], from, to), null);
   const shot = JSON.stringify({ action: "click", ts: at(2000), client: "nostrings bench (screenshot-first)" });
   assert.equal(foldRoutes([shot], from, to).foregroundPointer, 1);
 });

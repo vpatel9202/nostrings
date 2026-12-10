@@ -12,12 +12,15 @@ export const POINTER_ACTIONS = new Set(["click", "scroll", "drag", "hover", "ges
 
 // The benchmark's sessions name themselves "nostrings-bench" (MCP) and
 // "nostrings bench (screenshot-first)"; other nostrings sessions on the Mac
-// write to the same log and are left out.
-export const BENCH_CLIENT = /^nostrings[- ]bench/;
+// write to the same log and are left out, as is the harness's own oracle
+// session ("nostrings bench oracle"), which sets up and checks tasks.
+export const BENCH_CLIENT = /^nostrings(-bench$| bench \(screenshot-first\)$)/;
 
 // Pure. `lines` are action-log lines (JSON strings); only the benchmark's,
 // with a `ts` in [fromMs, toMs], count. Older logs leave foreground input without a
-// route, so a pointer action with none counts as foreground.
+// route, so a pointer action with none counts as foreground. A foreground
+// pointer action that failed may still have moved the pointer, so it counts
+// toward foregroundPointer (but not toward routes).
 // Returns {routes: {route: count}, foregroundPointer: count} or null when
 // the window holds no entries.
 export function foldRoutes(lines, fromMs, toMs) {
@@ -32,10 +35,15 @@ export function foldRoutes(lines, fromMs, toMs) {
       continue;
     }
     const ts = Date.parse(entry?.ts);
-    if (!(ts >= fromMs && ts <= toMs) || entry.error || !BENCH_CLIENT.test(entry.client ?? "")) continue;
+    if (!(ts >= fromMs && ts <= toMs) || !BENCH_CLIENT.test(entry.client ?? "")) continue;
     entries += 1;
     const pointer = POINTER_ACTIONS.has(entry.action);
     const route = entry.route ?? (pointer ? "foreground" : null);
+    if (entry.error) {
+      // The log drops mode, so only an unrouted pointer failure is a maybe.
+      if (pointer && !entry.route) foregroundPointer += 1;
+      continue;
+    }
     if (!route) continue;
     routes[route] = (routes[route] ?? 0) + 1;
     if (pointer && /^foreground/.test(route)) foregroundPointer += 1;
