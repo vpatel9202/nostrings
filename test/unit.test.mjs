@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
-import { App, choosePathTiming, effectFingerprint, filePanel, findWindow, goToField, pickWindow } from "../src/api.mjs";
+import { App, choosePathTiming, effectChanges, effectFingerprint, filePanel, findWindow, goToField, pickWindow } from "../src/api.mjs";
 import { diffTrees, formatTree, nodeRecord } from "../src/axformat.mjs";
 import { toImage, toScreen, viewFor } from "../src/geometry.mjs";
 import { parseChord, parseKeys } from "../src/keys.mjs";
@@ -2180,6 +2180,7 @@ function effectApp({ drop = false, effectCheck, nodes: extra, truncated = false,
         calls.push(method);
         if (method === "windows") return [{ index: 0, windowId: 7, frame: [0, 0, 200, 300], scale: 2, title: "Counter", focused: true }];
         if (method === "axTree") {
+          if (state.failRead) { const e = state.failRead; state.failRead = null; throw e; }
           if (state.late) { state.late = false; state.count += 1; }
           if (abort?.armed) throw Object.assign(new Error("stopped by user"), { name: "Stopped" });
           return { window: { title: "Counter", windowId: 7 }, nodes: nodes(), truncated };
@@ -2239,6 +2240,98 @@ test("an app that updates late is looked at again before the notice", async () =
   await click;
   assert.equal(app.lastEffect, "changed");
   assert.deepEqual(noEffect(printed), []);
+});
+
+test("lastEffectChanges says what a changed click changed, in a read's diff format", async () => {
+  const { app } = effectApp();
+  await app.getAXState();
+  await app.click(2);
+  assert.equal(app.lastEffect, "changed");
+  assert.deepEqual(app.lastEffectChanges, ['~1 text value="Count: 1"']);
+  // Reset by the next action, and null when nothing changed.
+  app.lastEffectChanges = ["stale"];
+  await app.pressKey("Escape");
+  assert.equal(app.lastEffectChanges, null);
+});
+
+test("an update that lands after a changed click is not counted against the next click (ns-3d8)", async () => {
+  // A checkbox click changes the window at once; the app's status line
+  // updates a moment later. The next click (on a label, which does
+  // nothing) must still print the notice, not read as "changed".
+  const { app, state, calls, printed } = effectApp();
+  await app.getAXState();
+  await app.click(2);
+  assert.equal(app.lastEffect, "changed");
+  state.late = true; // the late update lands before the next read
+  state.drop = true; // the next click does nothing
+  const reads = calls.filter((c) => c === "axTree").length;
+  await app.click(2);
+  assert.equal(app.lastEffect, "none");
+  assert.equal(noEffect(printed).length, 1);
+  // One read before the click (the new baseline), two after (0 and 300 ms).
+  assert.equal(calls.filter((c) => c === "axTree").length - reads, 3);
+});
+
+test("a baseline from a plain read or a no-change check is not read again before the action", async () => {
+  const { app, calls } = effectApp({ drop: true });
+  await app.getAXState();
+  let reads = calls.filter((c) => c === "axTree").length;
+  await app.click(2);
+  assert.equal(app.lastEffect, "none");
+  assert.equal(calls.filter((c) => c === "axTree").length - reads, 2);
+  reads = calls.filter((c) => c === "axTree").length;
+  await app.click(2);
+  assert.equal(calls.filter((c) => c === "axTree").length - reads, 2);
+});
+
+test("the re-read after a changed check: a failed read skips the check, a stop stops, an old baseline is not re-read", async () => {
+  {
+    const { app, state, printed } = effectApp();
+    await app.getAXState();
+    await app.click(2);
+    state.failRead = new Error("app closed");
+    state.drop = true;
+    await app.click(2); // the action still runs, unchecked
+    assert.equal(app.lastEffect, null);
+    assert.deepEqual(noEffect(printed), []);
+  }
+  {
+    const { app, state } = effectApp();
+    await app.getAXState();
+    await app.click(2);
+    state.failRead = Object.assign(new Error("stopped by user"), { name: "Stopped" });
+    const count = state.count;
+    await assert.rejects(app.click(2), (e) => e.name === "Stopped");
+    assert.equal(state.count, count); // stopped before the click
+  }
+  {
+    const { app, state, calls } = effectApp();
+    await app.getAXState();
+    await app.click(2);
+    const realNow = Date.now;
+    try {
+      Date.now = () => realNow() + 61_000;
+      const reads = calls.filter((c) => c === "axTree").length;
+      await app.click(2);
+      assert.equal(calls.filter((c) => c === "axTree").length, reads);
+    } finally {
+      Date.now = realNow;
+    }
+    assert.equal(app.lastEffect, null);
+    assert.ok(state.count >= 2);
+  }
+});
+
+test("effectChanges names window, title and window-list changes and caps the lines", () => {
+  const tree = (title, values) => ({ window: { title, windowId: 7 }, nodes: values.map((value, k) => ({ i: k, d: 0, role: "AXStaticText", value })) });
+  const w = [{ windowId: 7, title: "A" }];
+  const a = effectFingerprint(w, tree("A", ["1"]), 7);
+  assert.deepEqual(effectChanges(a, effectFingerprint(w, tree("B", ["1"]), 7)), ['window title: "A" -> "B"']);
+  assert.deepEqual(effectChanges(a, effectFingerprint([...w, { windowId: 8, title: "Dialog" }], tree("A", ["1"]), 7)), ["the app's windows changed"]);
+  assert.deepEqual(effectChanges(a, effectFingerprint(w, tree("A", ["1"]), 8)), ["window: 7 -> 8"]);
+  const many = effectChanges(a, effectFingerprint(w, tree("A", ["x", "2", "3", "4", "5", "6", "7"]), 7));
+  assert.equal(many.length, 6);
+  assert.equal(many.at(-1), "(+2 more)");
 });
 
 test("the effect check needs a read first and adds no read when there was none", async () => {
@@ -3062,7 +3155,8 @@ test("cdp: reads a real Chromium page started with a debugging port", { timeout:
   const { findEndpoint, portOwnedBy, browserPath, CdpConnection, runDomOp } = await import("../src/cdp.mjs");
   const dir = fsm.mkdtempSync(pathm.join(osm.tmpdir(), "ns-cdp-"));
   fsm.writeFileSync(pathm.join(dir, "p.html"), `<title>Fixture page</title><h1>Hello DOM</h1><button aria-label="Send message">Send</button><input type="password" value="hunter22!"><input id="n" value="typed"><script>document.querySelectorAll = () => { throw new Error("page replaced it"); };</script>`);
-  const child = spawn(exe, ["--headless=new", "--no-sandbox", "--no-first-run", "--no-default-browser-check", `--user-data-dir=${dir}`, "--remote-debugging-port=0", `file://${pathm.join(dir, "p.html")}`], { stdio: "ignore" });
+  const child = spawn(exe, ["--headless=new", "--no-sandbox", "--no-first-run", "--no-default-browser-check", `--user-data-dir=${dir}`, "--remote-debugging-port=0", `file://${pathm.join(dir, "p.html")}`], { stdio: "ignore", detached: true });
+  const exited = new Promise((r) => child.once("exit", r));
   let conn;
   try {
     let endpoint = null;
@@ -3090,9 +3184,12 @@ test("cdp: reads a real Chromium page started with a debugging port", { timeout:
     assert.doesNotMatch(html, /hunter22/);
   } finally {
     conn?.close();
-    child.kill("SIGKILL");
-    await new Promise((r) => setTimeout(r, 300));
-    fsm.rmSync(dir, { recursive: true, force: true });
+    // Kill the whole process group: Chromium's helper processes outlive the
+    // browser and keep writing to the profile, which made rmSync fail with
+    // ENOTEMPTY (CI, PR #95).
+    try { process.kill(-child.pid, "SIGKILL"); } catch { child.kill("SIGKILL"); }
+    await Promise.race([exited, new Promise((r) => setTimeout(r, 2000))]);
+    fsm.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 });
 

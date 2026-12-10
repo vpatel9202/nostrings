@@ -12,7 +12,10 @@ let home = ProcessInfo.processInfo.environment["NOSTRINGS_HOME"] ?? (NSHomeDirec
 let logPath = home + "/fixture.log"
 var lastEventField: NSTextField!
 
-func report(_ event: String, _ fields: [String: Any] = [:]) {
+// `status: false` writes the log line only, for events the user didn't
+// cause directly (the window becoming key), so they don't change the
+// status line a read shows (ns-3d8).
+func report(_ event: String, _ fields: [String: Any] = [:], status: Bool = true) {
     var obj = fields
     obj["event"] = event
     obj["ts"] = Date().timeIntervalSince1970
@@ -27,6 +30,7 @@ func report(_ event: String, _ fields: [String: Any] = [:]) {
             FileManager.default.createFile(atPath: logPath, contents: line.data(using: .utf8))
         }
     }
+    guard status else { return }
     let summary = ([event] + fields.keys.sorted().map { "\($0)=\(fields[$0]!)" }).joined(separator: " ")
     DispatchQueue.main.async { lastEventField?.stringValue = summary }
 }
@@ -517,7 +521,7 @@ final class Controller: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NS
     func windowDidEnterFullScreen(_ notification: Notification) { report("window.fullscreen", ["on": true]) }
     func windowDidExitFullScreen(_ notification: Notification) { report("window.fullscreen", ["on": false]) }
     func windowWillClose(_ notification: Notification) { report("window.closed", ["title": (notification.object as? NSWindow)?.title ?? ""]) }
-    func windowDidBecomeKey(_ notification: Notification) { report("window.key", ["title": (notification.object as? NSWindow)?.title ?? ""]) }
+    func windowDidBecomeKey(_ notification: Notification) { report("window.key", ["title": (notification.object as? NSWindow)?.title ?? ""], status: false) }
 }
 
 // MARK: - SwiftUI window

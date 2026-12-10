@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- No-effect check: after a `"changed"` check, the next checked action
+  reads the window again before it runs, so an update the app makes a
+  moment after the first action (an async status line) is less likely to
+  make the second read as "changed". New `app.lastEffectChanges`: what a
+  `"changed"` action changed, up to 5 lines in a read's diff format. The
+  `smoke --macos` label check (failed on 2026-12-10, ns-3d8) now clicks the
+  label once before the checked click, because a background pointer click
+  can make the fixture's window key, and the fixture no longer puts
+  `window.key` in its status line; the check prints what changed and the
+  click's route. Unit-tested; the Mac re-run is
+  pending, so the cause of the failure is not confirmed.
+
 - Android: `activate` on the phone's own screen no longer asks for approval
   of the ask-first app it is about to cover (Settings, say); only actions
   that land on such a screen ask. Before, `getApp(..., {foreground: true})`

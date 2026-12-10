@@ -216,7 +216,10 @@ windows).
   The input may have been dropped, or it changed something a read doesn't
   show (a sound, another app, the caret). A change prints nothing extra.
   `app.lastEffect` is `"changed"`, `"none"`, or `null` when the action was
-  not checked, and `actions.log` records a `noEffect` line. The check needs
+  not checked, and `actions.log` records a `noEffect` line. After
+  `"changed"`, `app.lastEffectChanges` lists what changed, up to 5 lines in
+  a read's diff format (`~12 checkbox "Subscribe" value=1`), and is `null`
+  otherwise. The check needs
   a baseline: a plain `getAXState()` (printed or `{emit: false}`) or the
   previous check, at most 60 s old. Any other action of this handle in
   between (`pressKey`, `scroll`, a menu) drops the baseline, so the next
@@ -229,9 +232,14 @@ windows).
   elements or fewer). `"changed"` means the window differs from the
   baseline, which input from elsewhere (the user, another handle) can cause
   too. It costs one silent tree read per checked action, two when nothing
-  changed; the latency has not been measured. `"effectCheck": false` in the
-  config turns it off. Unit-tested with fake backends; the `smoke --macos`
-  check and Android have not been run yet.
+  changed; the latency has not been measured. After a `"changed"` check the
+  next checked action reads the window once more before it runs (one more
+  read), so an update the app makes a moment after the first action (an
+  async status line) is less likely to be counted against the second; an
+  update that lands later still can be. `"effectCheck": false` in the
+  config turns it off. Unit-tested with fake backends. The `smoke --macos`
+  check failed on 2026-12-10 (the label click read as `"changed"`, ns-3d8)
+  and has not been re-run since this change; Android has not been run.
 - `app.pressKey(keys, {repeat})`. xdotool syntax: `Return`, `Tab`, `Escape`,
   `BackSpace`, `Delete`, `Up`, `Page_Down`, `F5`, `super+a`, `shift+Tab`,
   `super+c` (super is Cmd on macOS). Select all is `super+a` on macOS, where

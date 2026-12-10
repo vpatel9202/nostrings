@@ -108,14 +108,30 @@ const EFFECT_BASELINE_MS = 60_000;
 // `truncated` a tree cut at maxNodes, where the tree can't show every
 // change; `secure` a focused password field, whose value a read may not
 // show; `cut` the indices whose text was cut at maxText ("…"), where typing
-// at the end changes nothing a read shows; `indices` what the tree holds.
+// at the end changes nothing a read shows; `indices` what the tree holds;
+// `sig` and `lines` the windows and tree, for saying what changed.
 export function effectFingerprint(windows, tree, key) {
   const sig = (windows ?? []).map((w) => `${w.windowId ?? w.index}:${w.title ?? ""}`).join("|");
-  const fp = createHash("sha1").update(`${sig}\n${tree.window?.title ?? ""}\n${formatTree(tree.nodes).join("\n")}`).digest("hex");
+  const lines = formatTree(tree.nodes);
+  const fp = createHash("sha1").update(`${sig}\n${tree.window?.title ?? ""}\n${lines.join("\n")}`).digest("hex");
   const secure = tree.nodes.some((n) => n.focused && (n.role === "AXSecureTextField" || n.subrole === "AXSecureTextField"));
   const cut = new Set(tree.nodes.filter((n) => typeof n.value === "string" && n.value.endsWith("…")).map((n) => n.i));
   const focusedCut = tree.nodes.some((n) => n.focused && cut.has(n.i));
-  return { key, fp, at: Date.now(), small: tree.nodes.length <= 2, truncated: tree.truncated === true, secure, cut, focusedCut, indices: new Set(tree.nodes.map((n) => n.i)), title: tree.window?.title ?? "" };
+  return { key, fp, at: Date.now(), small: tree.nodes.length <= 2, truncated: tree.truncated === true, secure, cut, focusedCut, indices: new Set(tree.nodes.map((n) => n.i)), title: tree.window?.title ?? "", sig, lines };
+}
+
+// What differs between two fingerprints, as up to `max` lines: the read's
+// diff lines (~ changed, + added, - removed) and a note when the window or
+// the app's windows changed.
+export function effectChanges(before, after, max = 5) {
+  const out = [];
+  if (after.key !== before.key) out.push(`window: ${before.key} -> ${after.key}`);
+  else if (after.title !== before.title) out.push(`window title: "${before.title}" -> "${after.title}"`);
+  if (after.sig !== before.sig) out.push("the app's windows changed");
+  if (after.key === before.key) out.push(...diffTrees(before.lines ?? [], after.lines ?? []).map((l) => l.replace(/^([~+])\s+/, "$1")));
+  const shown = out.slice(0, max).map((l) => (l.length > 200 ? `${l.slice(0, 199)}…` : l));
+  if (out.length > max) shown.push(`(+${out.length - max} more)`);
+  return shown;
 }
 
 // A repeat OCR of the same window prints only text that is new, and how much
@@ -296,6 +312,9 @@ export class App {
     // Whether the last click, typeText or setValue changed what a read shows:
     // "changed", "none", or null when it was not checked (see #checkEffect).
     this.lastEffect = null;
+    // When lastEffect is "changed": what changed, as up to 5 lines in a
+    // read's diff format; null otherwise.
+    this.lastEffectChanges = null;
   }
 
   toString() {
@@ -355,7 +374,21 @@ export class App {
     this.#ctx.checkAbort();
     this.lastRoute = null;
     this.lastEffect = null;
-    const before = this.#seen;
+    this.lastEffectChanges = null;
+    let before = this.#seen;
+    // A baseline the last check took as soon as it saw a change may be
+    // half-way: the app can still be updating (an async status line, an
+    // animation). Compared as is, that later update would make this action
+    // read as "changed" whatever it did. Read it again now, before the
+    // action. (An update that lands after this read can still race.)
+    if (check && before?.settled === false && Date.now() - before.at <= EFFECT_BASELINE_MS) {
+      try {
+        before = await this.#effectState(check.window);
+      } catch (error) {
+        if (error?.name === "Stopped" || error?.code === "stopped") throw error;
+        before = null;
+      }
+    }
     this.#seen = null;
     const result = await fn();
     await this.#ctx.settle();
@@ -396,7 +429,8 @@ export class App {
       if (after.truncated) return;
       if (after.key !== before.key || after.fp !== before.fp) {
         this.lastEffect = "changed";
-        this.#seen = after;
+        this.lastEffectChanges = effectChanges(before, after);
+        this.#seen = { ...after, settled: false };
         return;
       }
     }
