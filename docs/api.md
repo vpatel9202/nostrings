@@ -330,9 +330,10 @@ Everything here works on the background route unless it says foreground.
 - `app.window(i)` (default: the window reads use) has `move(x, y)` and
   `resize(w, h)` in screen points, `minimize()`, `restore()` (also leaves
   full screen), `raise()`, `zoom()`, `fullScreen(on)`, and `close()`. None of
-  them bring the app forward. macOS does not change full screen while a
-  sheet (a dialog or file panel) is open on the window: `fullScreen()` and
-  `restore()` then throw `sheet_open` and change nothing.
+  them bring the app forward. When the full screen change fails while a
+  sheet (a dialog or file panel) is open on the window, `fullScreen()` and
+  `restore()` throw `sheet_open`: close the sheet first. (macOS appears to
+  refuse full screen with a sheet open; not yet confirmed on a Mac.)
 - `app.quit({force})`, `app.hide()`, `app.unhide()`. `quit` returns
   `{terminated: false}` when the app stays open to ask about unsaved changes;
   its sheet shows in the next read.

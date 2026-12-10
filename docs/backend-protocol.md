@@ -193,7 +193,7 @@ Replies carry `{message, code}`. Codes the macOS helper uses:
 | `no_frame` | The element has no on-screen frame. |
 | `stale_index` | The element index is not in the table; read the tree again. |
 | `action_failed` | An accessibility action or attribute write failed. |
-| `sheet_open` | `windowAction` `fullScreen` or `restore`: the window has a sheet open, and macOS does not change full screen until it closes. Nothing is changed. |
+| `sheet_open` | `windowAction` `fullScreen` or `restore`: the AXFullScreen write failed and the window has a sheet open (macOS appears not to change full screen until it closes; not yet confirmed on a Mac). |
 | `activate_failed` | The app would not come forward. |
 | `not_found` | No app matches the query, or it cannot be located to launch. |
 | `not_running` | No running app has that `pid`. |
