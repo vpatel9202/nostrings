@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
-import { App, choosePathTiming, effectChanges, effectFingerprint, filePanel, findWindow, pickWindow } from "../src/api.mjs";
+import { App, choosePathTiming, effectChanges, effectFingerprint, filePanel, findWindow, goToField, pickWindow } from "../src/api.mjs";
 import { diffTrees, formatTree, nodeRecord } from "../src/axformat.mjs";
 import { toImage, toScreen, viewFor } from "../src/geometry.mjs";
 import { parseChord, parseKeys } from "../src/keys.mjs";
@@ -257,13 +257,19 @@ test("a background Escape leaves focus alone without a menu, with one focused, o
 // A macOS app for choosePath: `stage` is what the window shows (none, an
 // alert sheet, an open or save panel), and Go to Folder opens and closes on
 // keys unless `goTo` says otherwise. Records every call.
-function panelApp({ stage = "save", goTo = "works", closes = true, readFails = false } = {}) {
+// `rows`: file names the list shows (as text fields, as macOS does) once the
+// panel has gone to a folder; `loose` puts them outside the list, in case a
+// macOS version does. `hideValue`: the Go to field reports no value.
+function panelApp({ stage = "save", goTo = "works", closes = true, readFails = false, rows = 0, loose = false, hideValue = false } = {}) {
   const calls = [];
-  const state = { stage, goToOpen: false };
+  const state = { stage, goToOpen: false, went: false, goValue: "~/" };
+  const goField = (i, d) => ({ i, d, role: "AXTextField", ...(hideValue ? {} : { value: state.goValue }) });
+  const fileRows = (d) => (state.went ? Array.from({ length: rows }, (_, k) => ({ i: 20 + k, d, role: "AXTextField", value: `file-${k}.txt` })) : []);
   const panelNodes = () => {
     if (state.stage === "modal") {
       const nodes = [{ i: 0, d: 0, role: "AXWindow", subrole: "AXSystemDialog", title: "Open" }, { i: 1, d: 1, role: "AXBrowser" }];
-      if (state.goToOpen) nodes.push({ i: 2, d: 1, role: "AXSheet" }, { i: 3, d: 2, role: "AXTextField", value: "~/" });
+      nodes.push(...fileRows(loose ? 1 : 2));
+      if (state.goToOpen) nodes.push({ i: 2, d: 1, role: "AXSheet" }, goField(3, 2));
       return nodes;
     }
     const base = [{ i: 0, d: 0, role: "AXWindow", subrole: "AXStandardWindow", title: "Doc", frame: [0, 0, 400, 300] }, { i: 1, d: 1, role: "AXTextArea", desc: "Body" }, { i: 9, d: 1, role: "AXOutline", desc: "Files in the document" }];
@@ -272,8 +278,8 @@ function panelApp({ stage = "save", goTo = "works", closes = true, readFails = f
     if (state.stage === "open" || state.stage === "save") {
       base.push({ i: 2, d: 1, role: "AXSheet" });
       if (state.stage === "save") base.push({ i: 3, d: 2, role: "AXTextField", desc: "Save As:", value: "fixture.txt" });
-      base.push({ i: 4, d: 2, role: "AXOutline", desc: "Sidebar" }, { i: 5, d: 2, role: "AXButton", title: "Cancel" });
-      if (state.goToOpen) base.push({ i: 6, d: 2, role: "AXSheet" }, { i: 7, d: 3, role: "AXTextField", value: "~/" });
+      base.push({ i: 4, d: 2, role: "AXOutline", desc: "Sidebar" }, ...fileRows(loose ? 2 : 3), { i: 5, d: 2, role: "AXButton", title: "Cancel" });
+      if (state.goToOpen) base.push({ i: 6, d: 2, role: "AXSheet" }, goField(7, 3));
     }
     return base;
   };
@@ -293,13 +299,17 @@ function panelApp({ stage = "save", goTo = "works", closes = true, readFails = f
           if (readFails && state.goToOpen) throw Object.assign(new Error("helper gone"), { code: "helper_died" });
           return { window: { title: "Doc", windowId: 7 }, nodes: panelNodes() };
         }
-        if (method === "activate" || method === "setValue" || method === "type") return {};
+        if (method === "type") {
+          if (state.goToOpen) state.goValue = params.text;
+          return {};
+        }
+        if (method === "activate" || method === "setValue") return {};
         if (method === "isActive") return { active: true };
         if (method === "keys") {
           const keys = JSON.stringify(params.chords);
-          if (/"g"/.test(keys) && goTo !== "never") state.goToOpen = true;
+          if (/"g"/.test(keys) && goTo !== "never") { state.goToOpen = true; state.goValue = "~/"; }
           else if (/Return/.test(keys)) {
-            if (state.goToOpen) { if (goTo !== "stuck") state.goToOpen = false; }
+            if (state.goToOpen) { if (goTo !== "stuck") { state.goToOpen = false; state.went = true; } }
             else if (closes) state.stage = "none";
           }
           return {};
@@ -372,6 +382,48 @@ test("choosePath throws when Go to Folder never opens, stays open, or the panel 
   await assert.rejects(panelApp({ closes: false }).app.choosePath("/tmp/x.txt"), (e) => e.code === "file_panel_open");
   // A read that keeps failing is thrown, not taken as the field or panel closing.
   await assert.rejects(panelApp({ readFails: true }).app.choosePath("/tmp/x.txt"), (e) => e.code === "helper_died");
+});
+
+test("choosePath sees Go to Folder close when the new folder lists more files", async (t) => {
+  // macOS shows file names as text fields, so a folder with more files than
+  // the one the panel opened on has more fields after the Go to field closes.
+  const saved = { ...choosePathTiming };
+  Object.assign(choosePathTiming, { settle: 0, poll: 5, suggestions: 0, navigate: 0, goToOpen: 200, goToClose: 200, panelClose: 200 });
+  t.after(() => Object.assign(choosePathTiming, saved));
+  // In the list the rows are not counted at all; outside it (loose), the
+  // field is found by the typed path; with no value either, the count copes
+  // only while the rows sit in the list.
+  for (const opts of [{ rows: 5 }, { rows: 5, loose: true }, { rows: 5, hideValue: true }]) {
+    for (const stage of ["open", "save", "modal"]) {
+      const { app, state } = panelApp({ stage, ...opts });
+      await app.choosePath("/tmp/dir/pick-me.txt");
+      assert.equal(state.stage, "none", `${stage} ${JSON.stringify(opts)}`);
+    }
+  }
+  // Rows that load before Cmd+Shift+G do not count as the Go to field opening.
+  const early = panelApp({ stage: "open", rows: 5, goTo: "never" });
+  early.state.went = true;
+  await assert.rejects(early.app.choosePath("/tmp/x.txt"), (e) => e.code === "go_to_folder_missing");
+  // A suffix of the typed path still matches; a file name in the list does not.
+  const field = (value, extra) => ({ role: "text field", depth: 2, value, ...extra });
+  assert.equal(goToField({ inside: [field("/private/tmp/Dir/")] }, "/tmp/dir").value, "/private/tmp/Dir/");
+  assert.equal(goToField({ inside: [field("dir")] }, "/tmp/dir"), undefined);
+  assert.equal(goToField({ inside: [field("/tmp/dir", { label: "Save As:" })] }, "/tmp/dir"), undefined);
+  // A file in the list named like the path is not the Go to field.
+  assert.equal(goToField({ inside: [{ role: "outline", depth: 2 }, field("notes", { depth: 3 })] }, "notes"), undefined);
+});
+
+test("choosePath still reports a stuck Go to Folder field, with or without its value", async (t) => {
+  const saved = { ...choosePathTiming };
+  Object.assign(choosePathTiming, { settle: 0, poll: 5, suggestions: 0, navigate: 0, goToOpen: 60, goToClose: 60, panelClose: 60 });
+  t.after(() => Object.assign(choosePathTiming, saved));
+  for (const hideValue of [false, true]) {
+    await assert.rejects(panelApp({ goTo: "stuck", rows: 5, hideValue }).app.choosePath("/nope/x.txt"), (e) => e.code === "go_to_folder_failed" && /Fields in the panel: .*"\/nope"/.test(e.message) === !hideValue, `hideValue ${hideValue}`);
+  }
+  // With no value to go by, the field count is the fallback.
+  const { app, state } = panelApp({ stage: "open", hideValue: true });
+  await app.choosePath("/tmp/pick-me.txt");
+  assert.equal(state.stage, "none");
 });
 
 test("a silent read does not move the diff baseline", async () => {
@@ -1671,6 +1723,98 @@ test("Android AppFunctions: large payload numbers reach the device through a ses
       session.reset();
     }
   });
+});
+
+test("js_reset: the next session waits for the old one's device to close (Android hidden screens)", async () => {
+  const { Session } = await import("../src/session.mjs");
+  await withHome("nostrings-reset-drain-", async () => {
+    const events = [];
+    let made = 0;
+    const createDevice = () => {
+      const n = ++made;
+      return {
+        label: "Phone", info: null,
+        close() {
+          events.push(`close ${n}`);
+          return new Promise((resolve) => setTimeout(() => (events.push(`closed ${n}`), resolve()), 300));
+        },
+        async callAppFunction() { events.push(`call ${n}`); return {}; },
+      };
+    };
+    const session = new Session({ client: "unit", brokerOptions: { host: await fakeHost(), createDevice } });
+    const cell = `await ui.device().callAppFunction("com.example.notes", "createNote", {})`;
+    try {
+      assert.ok((await session.run(cell)).ok);
+      session.reset();
+      const result = await session.run(cell);
+      assert.ok(result.ok, JSON.stringify(result));
+      assert.deepEqual(events, ["call 1", "close 1", "closed 1", "call 2"]);
+      // reset() itself settles once the device is closed (the CLI daemon waits on it).
+      await session.reset();
+      assert.equal(events.at(-1), "closed 2");
+    } finally {
+      session.reset();
+    }
+  });
+});
+
+test("Android: activate doesn't ask for the ask-first app it covers; a click on it does", async () => {
+  const { AndroidBackend } = await import("../src/backends/android.mjs");
+  const saved = process.env.NOSTRINGS_APPROVAL;
+  process.env.NOSTRINGS_APPROVAL = "allow-all";
+  try {
+    const sent = [];
+    const asked = [];
+    const b = new AndroidBackend({ serial: "emulator-5554", prompt: async (q) => (asked.push(q.detail), null) });
+    b.child = {
+      write(line) {
+        const { id, method } = JSON.parse(line);
+        sent.push(method);
+        const result = method === "inspect" ? { locked: false, windowPackage: "com.android.settings" } : {};
+        setImmediate(() => b.pending.get(id)?.resolve(result));
+      },
+    };
+    await b.request("activate", { pid: "com.nostrings.fixture", screen: "phone" });
+    assert.deepEqual(asked, []);
+    assert.deepEqual(sent, ["inspect", "activate"]);
+    await assert.rejects(b.request("click", { pid: "com.nostrings.fixture", screen: "phone", x: 10, y: 10 }), { code: "needs_approval" });
+    assert.equal(asked.length, 1);
+    assert.match(asked[0], /com\.android\.settings/);
+  } finally {
+    if (saved == null) delete process.env.NOSTRINGS_APPROVAL; else process.env.NOSTRINGS_APPROVAL = saved;
+  }
+});
+
+test("Android: close() asks the server to close the session and waits for its reply", async () => {
+  const { AndroidBackend } = await import("../src/backends/android.mjs");
+  const fakeConn = ({ fail = false } = {}) => ({
+    written: [], destroyed: false,
+    write(line, cb) { this.written.push(JSON.parse(line)); cb(fail ? new Error("EPIPE") : undefined); },
+    destroy() { this.destroyed = true; },
+  });
+  const b = new AndroidBackend({ serial: "emulator-5554" });
+  const conn = fakeConn();
+  b.child = conn;
+  let settled = false;
+  const closing = b.close().then(() => (settled = true));
+  assert.equal(b.child, null);
+  assert.equal(conn.written[0].method, "_closeSession");
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(settled, false);
+  assert.equal(conn.destroyed, false, "dropped before the server closed the session");
+  b.pending.get(conn.written[0].id).resolve({});
+  await closing;
+  assert.equal(conn.destroyed, true);
+  assert.equal(b.pending.size, 0);
+
+  // A connection that cannot take the request is dropped at once.
+  const broken = fakeConn({ fail: true });
+  const b2 = new AndroidBackend({ serial: "emulator-5554" });
+  b2.child = broken;
+  await b2.close();
+  assert.equal(broken.destroyed, true);
+  // Not connected: nothing to wait for.
+  await new AndroidBackend({}).close();
 });
 
 test("Android AppFunctions: only app payloads are exempt from control number limits", async () => {

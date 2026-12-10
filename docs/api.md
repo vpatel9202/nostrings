@@ -404,8 +404,8 @@ Everything here works on the background route unless it says foreground.
   It checks the panel before each step rather than typing blind: with no open
   or save panel showing it throws `no_file_panel` before any key; it waits up
   to 3 s for the Go to Folder field and throws `go_to_folder_missing` if it
-  never shows; `go_to_folder_failed` means the field stayed open (the folder
-  may not exist); `file_panel_open` means the panel was still up 3 s after
+  never shows; `go_to_folder_failed` means the field, found by the path
+  typed into it, stayed open (the folder may not exist); `file_panel_open` means the panel was still up 3 s after
   confirming (a replace prompt, for example). A panel is a sheet, or its own
   window for an app-modal panel, that holds a file list or a Save As field.
   Open it and wait for it before calling: `await app.expect({role: "sheet"})`
@@ -580,8 +580,9 @@ a dialog on the Mac (zenity on Linux). Nothing is blocked outright: apps and
 screens that can move money, read messages or codes, or change the phone's
 settings (Play Store, Messages, Phone, Settings, wallets, password managers,
 authenticators, Google sign-in, permission prompts) ask first even under
-`allow-all`. A screen from one of them inside an approved app asks again, and
-acting on a locked phone asks once per session. `nostrings allow <package>`
+`allow-all`. A screen from one of them inside an approved app asks again
+(when an action lands on it; `activate`, which covers whatever was on top,
+does not ask for that), and acting on a locked phone asks once per session. `nostrings allow <package>`
 skips the dialog. Without a dialog, the error code is `needs_approval`.
 
 ```js

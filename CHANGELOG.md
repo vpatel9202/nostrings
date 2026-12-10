@@ -13,6 +13,36 @@
   `window.key` in its status line; the check prints what changed and the
   click's route. Unit-tested; the Mac re-run is
   pending, so the cause of the failure is not confirmed.
+
+- Android: `activate` on the phone's own screen no longer asks for approval
+  of the ask-first app it is about to cover (Settings, say); only actions
+  that land on such a screen ask. Before, `getApp(..., {foreground: true})`
+  over Settings failed with `needs_approval` where no dialog could ask (CI
+  API 35).
+
+- Android: after `js_reset`, the next session starts once the phone's server
+  has closed the old session's apps on its hidden screen (at most 8 s).
+  Before, the new session's first `getApp` could fail now and then with
+  `open_in_other_session` (seen in CI on API 35 and 36).
+
+- `app.choosePath` no longer throws `go_to_folder_failed` when Go to Folder
+  did close (bead ns-ltx; both panel checks in the 2026-12-10 `smoke
+  --macos` run). It told the field had closed by counting text fields in the
+  panel, but the panel lists file names as text fields, so going to a folder
+  with more files looked like the field was still there. Fields inside the
+  file list no longer count, and the field is found by the path typed into
+  it (case-insensitive; `/private/var/...` matches `/var/...`). The error
+  now lists the panel's fields, and `smoke --macos` closes a panel a failed
+  open check left up so the save check is not failed by it. Unit tested with a
+  fake panel; not yet run on a Mac.
+- `smoke --macos`: the "burst of 40 scrolls, then stop" check now stops the
+  burst once the first scroll event reaches the fixture (up to 3 s), not
+  after a fixed 400 ms, and prints how long that took. In the 2026-12-10 run
+  the first background scroll was still making the window key when the stop
+  came, so it posted nothing but answered "ok" ("1 ran, scroll events 0";
+  bead ns-2sk). A save panel sheet left open by the failed check before it
+  likely slowed that step; the smoke now closes leftover sheets earlier
+  (ns-xhe). Inferred from the run's output; not yet run on a Mac.
 - macOS: `app.window().fullScreen()` and `restore()` throw the new code
   `sheet_open` when the change fails while a sheet (a dialog or file panel)
   is open on the window, instead of only "Setting AXFullScreen failed
