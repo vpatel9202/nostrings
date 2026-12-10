@@ -3011,7 +3011,8 @@ test("cdp: reads a real Chromium page started with a debugging port", { timeout:
   const { findEndpoint, portOwnedBy, browserPath, CdpConnection, runDomOp } = await import("../src/cdp.mjs");
   const dir = fsm.mkdtempSync(pathm.join(osm.tmpdir(), "ns-cdp-"));
   fsm.writeFileSync(pathm.join(dir, "p.html"), `<title>Fixture page</title><h1>Hello DOM</h1><button aria-label="Send message">Send</button><input type="password" value="hunter22!"><input id="n" value="typed"><script>document.querySelectorAll = () => { throw new Error("page replaced it"); };</script>`);
-  const child = spawn(exe, ["--headless=new", "--no-sandbox", "--no-first-run", "--no-default-browser-check", `--user-data-dir=${dir}`, "--remote-debugging-port=0", `file://${pathm.join(dir, "p.html")}`], { stdio: "ignore" });
+  const child = spawn(exe, ["--headless=new", "--no-sandbox", "--no-first-run", "--no-default-browser-check", `--user-data-dir=${dir}`, "--remote-debugging-port=0", `file://${pathm.join(dir, "p.html")}`], { stdio: "ignore", detached: true });
+  const exited = new Promise((r) => child.once("exit", r));
   let conn;
   try {
     let endpoint = null;
@@ -3039,9 +3040,12 @@ test("cdp: reads a real Chromium page started with a debugging port", { timeout:
     assert.doesNotMatch(html, /hunter22/);
   } finally {
     conn?.close();
-    child.kill("SIGKILL");
-    await new Promise((r) => setTimeout(r, 300));
-    fsm.rmSync(dir, { recursive: true, force: true });
+    // Kill the whole process group: Chromium's helper processes outlive the
+    // browser and keep writing to the profile, which made rmSync fail with
+    // ENOTEMPTY (CI, PR #95).
+    try { process.kill(-child.pid, "SIGKILL"); } catch { child.kill("SIGKILL"); }
+    await Promise.race([exited, new Promise((r) => setTimeout(r, 2000))]);
+    fsm.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 });
 
