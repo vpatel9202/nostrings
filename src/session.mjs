@@ -9,6 +9,9 @@ import { describeIsolation, startRunner } from "./isolation.mjs";
 import { transformCell } from "./transform.mjs";
 
 const ABORT_GRACE_MS = 5000;
+// The longest a new session waits for the one before it to free its
+// backends (Android hidden screens); see #start.
+const DRAIN_WAIT_MS = 8000;
 
 export class Session {
   constructor({ client = "An agent", imageMode = "inline", start = startRunner, brokerOptions = {} } = {}) {
@@ -25,8 +28,13 @@ export class Session {
   #launch;
   #brokerOptions;
   #warn = null; // isolation warnings, shown with the first result after a start
+  #previous = null; // the reset session's backends closing, which the next start waits for
 
   async #start() {
+    // After reset() the old session's apps may still be open on a phone's
+    // hidden screen until its server hears the session end; this session's
+    // first getApp would find them (open_in_other_session). Wait, capped.
+    await this.#drain();
     const runner = await this.#launch();
     const broker = new Broker({
       runner,
@@ -35,6 +43,7 @@ export class Session {
       ...this.#brokerOptions,
       onExit: (b) => {
         if (this.broker === b) this.broker = null;
+        this.#previous = Promise.allSettled([this.#previous, b.drained]);
       },
     });
     this.broker = broker;
@@ -47,8 +56,21 @@ export class Session {
     return broker;
   }
 
+  // Waits, at most DRAIN_WAIT_MS, for earlier brokers' backends to close.
+  async #drain() {
+    const previous = this.#previous;
+    if (!previous) return;
+    let timer;
+    await Promise.race([previous, new Promise((r) => (timer = setTimeout(r, DRAIN_WAIT_MS)))]);
+    clearTimeout(timer);
+    if (this.#previous === previous) this.#previous = null;
+  }
+
   async #broker() {
     if (this.broker && !this.broker.closed) return this.broker;
+    // A broker that stopped itself (a runner line over the limit) may not
+    // have reported its exit yet; wait for its backends all the same.
+    if (this.broker?.closed) this.#previous = Promise.allSettled([this.#previous, this.broker.drained]);
     this.starting ??= this.#start().finally(() => {
       this.starting = null;
     });
@@ -79,6 +101,7 @@ export class Session {
         killer = setTimeout(() => {
           if (this.broker === broker) this.broker = null;
           broker.kill();
+          this.#previous = Promise.allSettled([this.#previous, broker.drained]);
           resolve({
             ok: false,
             content: [{ type: "text", text: `The script ran longer than ${timeoutMs} ms and did not stop, so the session was restarted. Bindings were lost.` }],
@@ -103,18 +126,31 @@ export class Session {
   reset() {
     const broker = this.broker;
     this.broker = null;
-    if (broker) broker.kill("SIGTERM");
+    const drains = [];
+    if (broker) {
+      broker.kill("SIGTERM");
+      drains.push(broker.drained);
+    }
     // A runner still starting is ended as soon as it is up.
-    this.starting?.then(
-      (started) => {
-        if (this.broker === started) this.broker = null;
-        started.kill("SIGTERM");
-      },
-      () => {},
-    );
+    if (this.starting) {
+      drains.push(
+        this.starting.then(
+          (started) => {
+            if (this.broker === started) this.broker = null;
+            started.kill("SIGTERM");
+            return started.drained;
+          },
+          () => {},
+        ),
+      );
+    }
+    if (drains.length) this.#previous = Promise.allSettled([this.#previous, ...drains]);
+    // Settles once the old session's backends are closed (capped), for a
+    // caller that drops this Session and starts another (the CLI daemon).
+    return this.#drain();
   }
 
   close() {
-    this.reset();
+    return this.reset();
   }
 }

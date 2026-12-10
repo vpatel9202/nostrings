@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Android: `activate` on the phone's own screen no longer asks for approval
+  of the ask-first app it is about to cover (Settings, say); only actions
+  that land on such a screen ask. Before, `getApp(..., {foreground: true})`
+  over Settings failed with `needs_approval` where no dialog could ask (CI
+  API 35).
+
+- Android: after `js_reset`, the next session starts once the phone's server
+  has closed the old session's apps on its hidden screen (at most 8 s).
+  Before, the new session's first `getApp` could fail now and then with
+  `open_in_other_session` (seen in CI on API 35 and 36).
+
 - `app.choosePath` no longer throws `go_to_folder_failed` when Go to Folder
   did close (bead ns-ltx; both panel checks in the 2026-12-10 `smoke
   --macos` run). It told the field had closed by counting text fields in the
