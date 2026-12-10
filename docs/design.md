@@ -134,6 +134,14 @@ waiting), so a stop refuses everything still queued, and replies wait for
 the pipe to drain. While an approval dialog the broker opened (Android, a
 file push) is up, it refuses every request that is not a read.
 
+Request numbers are finite and capped at 1e7 for GUI controls; timing and
+repeat fields have tighter caps. AppFunctions payloads are app-owned JSON,
+so their numbers are only checked for finiteness: timestamps and large ids
+are valid inputs for an app's schema. This exception applies only to the
+device call's nested `params`, with the same nesting and array-length limits.
+The surrounding control fields keep their usual checks, except that its
+`timeout` skips the 60 s action clamp; the backend caps it at 300000 ms.
+
 A timeout first makes the broker refuse the cell's requests and tells the
 runner to stop at its next action; if the script still has not stopped after
 five seconds, the runner is killed and the result says the bindings were
@@ -211,7 +219,10 @@ the user's frontmost app keeps focus and the real cursor never moves.
   can also take it late, after the action has returned (a Firefox report of
   2026-11-23 described this; it did not reproduce on 2026-11-24). So the
   helper keeps watching for 2.5 s after the action returns (an NSWorkspace
-  activation observer) and restores once, unless the user's own input
+  activation observer) and restores once (it sets the user's app frontmost,
+  then for about 300 ms reads frontmost through Accessibility and sets it
+  again whenever the user's app is not in front, since one set can lose to an
+  activation still in progress), unless the user's own input
   explains the switch (a mouse press in the last second, or a modifier
   change such as Cmd+Tab); that "left alone" branch has not been exercised
   by a test. Bringing an app forward on purpose ends the watch. The next
@@ -281,6 +292,10 @@ Computer use can click anything, so approval is part of the product:
   error code). The broker writes it from the requests it forwards, when each
   one ends, not the runner. Typed text (and `setValue` values) is logged as
   a length unless `log.text` is true.
+- Run traces (opt-in, `docs/cli.md#run-traces`) are written by the broker
+  too, per session: the cell's source, each request with timing and
+  outcome, and the final result and images. Every record passes through
+  the same secret scrubbing as replies before it is written.
 - The helper's socket is mode 0600 and checks the peer's uid.
 
 ## Signing and permissions

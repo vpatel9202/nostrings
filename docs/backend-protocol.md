@@ -48,6 +48,16 @@ own state are not gated: `hello`, `ping`, `permissions`, `listApps`,
 | `keys` | `pid`, `chords: [{key, mods}]`, input options | input result |
 | `type` | `pid`, `text`, input options | input result |
 | `insertText` | `pid`, `text`, input options | input result plus `{inserted}`; `exact_unavailable` when the focused element takes no inserted text |
+
+`type` and `insertText` may carry `secretApps` (a list of bundle ids or
+packages) and `anyField` (boolean): the host sets them, never a script, when
+`text` is a secret from `app.typeSecret`. The backend then types only when
+the target app is on the list and the focused element is a password field
+(any focused text field with `anyField`), checked right before typing and
+after the input route has made the window key; on the foreground route the
+app must also be in front. Otherwise it fails with `not_secure_field` or
+`denied` and types nothing. Android also checks the focused field's own
+package, and its result leaves out `value`.
 | `click` | `pid`, `x`, `y`, `button`, `count`, `mods`, input options | input result |
 | `scroll` | `pid`, `x`, `y`, `dy`, `dx`, input options | input result |
 | `drag` | `pid`, `path: [[x, y], ...]`, `button`, input options | input result |
@@ -121,6 +131,7 @@ whether an Escape watcher is running.
 | `frame` | `[x, y, w, h]` in global screen points, if on screen |
 | `actions` | action names `performAction` accepts |
 | `settable`, `focused`, `selected`, `disabled` | optional booleans |
+| `rowCount`, `columnCount` | optional whole numbers on a table, outline, grid or list: all its rows, not only those on screen |
 
 ## Checking a backend
 
@@ -177,6 +188,8 @@ Replies carry `{message, code}`. Codes the macOS helper uses:
 | `background_unavailable` | The private functions background input needs are missing. |
 | `background_unconfirmed` | The window could not be made key in the background. |
 | `no_window` | No such window, or it is gone or not capturable. |
+| `not_responding` | The app did not answer Accessibility in time (busy or hung; `kAXErrorCannotComplete` on its windows after the full 2 s timeout). |
+| `locked` | The Mac's screen is locked, or another user's session is on screen (fast user switching). Every method except `hello`, `ping`, `permissions`, `listApps`, `resolveApp`, `displays`, `cursor`, `forget` and `pasteStash` restore fails with it, before the approval check; `ping` reports `locked: true`. Checked once per request. Not yet run on a locked Mac. |
 | `no_frame` | The element has no on-screen frame. |
 | `stale_index` | The element index is not in the table; read the tree again. |
 | `action_failed` | An accessibility action or attribute write failed. |
@@ -187,6 +200,8 @@ Replies carry `{message, code}`. Codes the macOS helper uses:
 | `bad_key` | A key name has no key code. |
 | `bad_request` | A parameter is missing or invalid, or the method is unknown. |
 | `exact_unavailable` | `insertText`: no focused element, or it does not take inserted text. |
+| `not_secure_field` | `type`/`insertText` with `secretApps`: the focused element is not a password field (and `anyField` is not set), no field has focus, or on the foreground route the app is not in front. Nothing is typed. |
+| `denied` | `type`/`insertText` with `secretApps`: the app (macOS) or the focused field's package (Android) is not on the list. Nothing is typed. |
 | `not_owned` | `screenshot`: the `windowId` belongs to another app than `pid`. |
 | `outside_app` | Foreground pointer input (`click`, `scroll`, `drag`, `move`, `hover`, `gesture`, `dropFiles`): a point is not on one of `pid`'s windows (the topmost window there belongs to another app, or there is none). |
 | `cancelled` | The request was queued when the connection's work was cancelled. |
@@ -194,6 +209,9 @@ Replies carry `{message, code}`. Codes the macOS helper uses:
 
 Clients act on `background_unavailable` and `background_unconfirmed` by
 falling back to the foreground route; every other code is an error.
+The scripting layer adds whether a retry is safe and a hint to each code
+(`src/errors.mjs`, listed in api.md "Errors and retries"); a new code needs
+an entry there, or it counts as `check_first`.
 
 `cancel` (no params) is answered at once, ahead of queued requests: requests
 this connection queued before it fail with `cancelled`, and the one running
@@ -202,7 +220,9 @@ Stop Running Scripts and the connection closing cancel the same way.
 
 Node shape in `axTree`: `{i, d, role, subrole?, title?, value?, desc?, help?,
 placeholder?, id?, frame?, actions?, focused?, selected?, disabled?,
-settable?, edited?}` (`edited`: a window with unsaved changes). `i` must be stable for the same element for as long as the
+settable?, edited?, rowCount?, columnCount?}` (`edited`: a window with
+unsaved changes; `rowCount`/`columnCount`: a table or list's size, left out
+when unknown). `i` must be stable for the same element for as long as the
 backend runs. `role` uses the macOS AX names (`AXButton`, `AXTextField`, ...);
 other backends map their native roles onto those.
 

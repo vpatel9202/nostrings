@@ -2,7 +2,7 @@
 // nostrings command line: MCP server, CLI sessions, setup, and approvals.
 import fs from "node:fs";
 import { parseArgs } from "node:util";
-import { loadConfig, parseTimeoutMs, paths, readUserConfig, VERSION, writeUserConfig } from "../src/config.mjs";
+import { loadConfig, parseTimeoutMs, paths, readUserConfig, unknownConfigKeys, VERSION, writeUserConfig } from "../src/config.mjs";
 
 const USAGE = `nostrings ${VERSION} — scriptable computer use for coding agents
 
@@ -40,6 +40,10 @@ Usage:
   nostrings approval <ask|allowlist|allow-all>
   nostrings config                   Print the effective configuration
   nostrings log [-n 20]              Show recent actions
+  nostrings trace [name|path] [--list]
+                                    Write index.html for a run trace (default: the newest)
+                                    and print its path; --list lists traces. Traces are
+                                    written when "trace": {"enabled": true} or NOSTRINGS_TRACE=1
 `;
 
 function die(message) {
@@ -104,6 +108,8 @@ async function doctor(flags) {
   try {
     config = loadConfig();
     check(true, `Config ${fs.existsSync(paths.config) ? paths.config : "(defaults)"}, approval: ${config.approval}`);
+    const unknown = unknownConfigKeys();
+    if (unknown.length) add("warn", `Config has unknown settings, ignored: ${unknown.join(", ")}`, "Fix or remove them; docs/cli.md lists every setting");
   } catch (error) {
     check(false, "Config", error.message);
   }
@@ -117,6 +123,7 @@ async function doctor(flags) {
       try {
         const ping = await backend.request("ping");
         check(true, `Helper running (pid ${ping.pid}, v${ping.version})`);
+        if (ping.locked) add("warn", "The Mac's screen is locked (or another user is on screen): reads and actions fail with `locked` until it is unlocked");
         const bg = ping.background ?? {};
         const bgOk = bg.postEventRecord && bg.setIntegerField && bg.processSerialNumber;
         if (bgOk) add("ok", "Background input available (apps stay in the background)");
@@ -337,6 +344,7 @@ async function main() {
       input: { type: "boolean" },
       "android-only": { type: "boolean" },
       n: { type: "string", short: "n" },
+      list: { type: "boolean" },
       help: { type: "boolean", short: "h" },
     },
   });
@@ -511,13 +519,27 @@ async function main() {
       }
       return;
     }
-    case "config":
-      process.stdout.write(`${JSON.stringify(loadConfig(), null, 2)}\n`);
+    case "config": {
+      const config = loadConfig();
+      process.stdout.write(`${JSON.stringify(config, null, 2)}\n`);
+      const unknown = unknownConfigKeys();
+      if (unknown.length) process.stderr.write(`Warning: unknown settings in ${paths.config}, ignored: ${unknown.join(", ")}\n`);
       return;
+    }
     case "log": {
       const n = flags.n === undefined ? 20 : /^\d+$/.test(flags.n) ? Number(flags.n) : die("-n must be a whole number");
       const lines = n && fs.existsSync(paths.log) ? fs.readFileSync(paths.log, "utf8").trim().split("\n").slice(-n) : [];
       process.stdout.write(lines.length ? `${lines.join("\n")}\n` : "No actions logged yet.\n");
+      return;
+    }
+    case "trace": {
+      const { findTrace, listTraces, tracesDir, writeHtml } = await import("../src/trace.mjs");
+      if (flags.list) {
+        const all = listTraces();
+        process.stdout.write(all.length ? `${all.join("\n")}\n` : `No traces yet in ${tracesDir()}.\n`);
+        return;
+      }
+      process.stdout.write(`${writeHtml(findTrace(positionals[0]))}\n`);
       return;
     }
     default:

@@ -121,6 +121,9 @@ export async function daemonRequest(request, { autostart = true } = {}) {
   } catch (error) {
     if (!autostart || !["ENOENT", "ECONNREFUSED"].includes(error.code)) throw error;
   }
+  // The daemon exits at once on a bad config; say why here instead of
+  // waiting for a socket that never comes.
+  loadConfig();
   const cli = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "bin", "nostrings.mjs");
   const child = spawn(process.execPath, [cli, "daemon"], { detached: true, stdio: "ignore", env: process.env });
   child.unref();

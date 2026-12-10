@@ -39,6 +39,17 @@ export async function quitApp(name) {
 // Closes only the documents the benchmark opened, so the user's own TextEdit
 // work is never discarded, and quits TextEdit only if nothing else is open.
 export async function closeBenchTextEdit() {
+  // A TextEdit that stopped answering (a run can leave it hung after a save)
+  // would fail every later TextEdit task, whatever the setup; end it. 20 s is
+  // far past a busy launch. On 2026-11-30 one hung for an hour and spoiled
+  // three runs of other setups.
+  const answers = await sh("osascript", ["-e", 'if application "TextEdit" is running then tell application "TextEdit" to count documents'], { timeout: 20_000 }).then(() => true, (e) => !e.killed);
+  if (!answers) {
+    console.log("TextEdit is not responding; ending it");
+    await sh("killall", ["-9", "TextEdit"]).catch(() => {});
+    await sleep(1000);
+    return;
+  }
   await osascript(`
     if application "TextEdit" is running then
       tell application "TextEdit"

@@ -62,13 +62,17 @@ await calc.getAXState();
   DevTools window, one the user clicked) does not take over, and tooltips,
   popovers, and rename fields never do. Diffs compare against the last printed
   read of the same window; `{emit: false}` reads don't change that.
-  `maxNodes` (default 800) and `maxDepth` (default 40) bound the tree; a
-  truncated tree says so. A tree over 250 elements (`ax.outlineAbove` in the
+  `maxNodes` (default 800, `ax.maxNodes`) and `maxDepth` (default 40) bound
+  a printed read; a truncated read says so. The tree is walked depth first,
+  so in a very large window (a mail list, a long table) controls that come
+  after the list can be past the cut and missing from the print. A tree over 250 elements (`ax.outlineAbove` in the
   config) prints as an outline: elements outside the window are left out,
   then the tree is shown level by level up to 250 lines, and each shown
   line that hides more ends in `(+N inside)`. A note under the read says
-  what was left out. `find()` and `nodes()` still see every element;
-  `getAXState({full: true})` prints all of them.
+  what was left out. `find()`, `expect()`, `scrollTo()`, `text()` and
+  `nodes()` are not printed, so they read up to 10000 elements
+  (`ax.searchMaxNodes`) and see controls past a printed read's cut;
+  `getAXState({full: true})` prints all that the read took.
   `getAXState({root: index})` prints only the element `index` and what is
   under it, with the same outline limit and diffing: copy the index from a
   folded `(+N inside)` line. Each root keeps its own diff baseline, so a
@@ -81,10 +85,22 @@ await calc.getAXState();
   (focused, selected, disabled, settable) actions: ...`. Indentation is depth.
   A document window with unsaved changes says `(unsaved changes)` on its line
   (macOS), and a save shows up in the next diff when it goes away.
+  A table, outline or list says how many rows and columns it has:
+  `12 table "Files" (200 rows, 3 columns)`, as the app reports it: macOS
+  for tables, outlines and grids (`AXRowCount`, else the length of `AXRows`;
+  columns may include hidden ones), Android for lists that carry collection
+  info (a ListView on Android 14 to 16 reports -1, so its line has no count;
+  API 37 reports it). A count can still miss rows an app has not loaded (a virtualized web
+  table, a lazy list), and some lists report no row count, so the line
+  shows only `(1 column)`. A row added or removed changes the line, so it
+  shows in the next diff. Android run on CI emulators (API 34 to 37);
+  macOS run on a SwiftUI list in the fixture (macOS 27.2).
   Quoted text is a JSON string: a line break in a value shows as `\n`, and
   runs of spaces and tabs become one space. Indices are stable for the life of the session, so a diff means what it says.
 - `app.getScreenshot({window, format, quality, emit})` returns
-  `{width, height, mimeType, data}` and adds the image to the result. Over the
+  `{width, height, mimeType, data}` and adds the image to the result.
+  `format` is `"png"` or `"jpeg"` and `quality` 0 to 100; anything else
+  throws (default: the config's `screenshot` settings). Over the
   CLI the image is saved to a file and the path is printed. On macOS the image
   is the window's frame: the app's tooltips, popovers and menus over it show,
   but a part that hangs past the window's edge is cut off, and the app's other
@@ -94,12 +110,18 @@ await calc.getAXState();
   anything. `query` is `{role, label, id, value, text}`, each a string
   (case-insensitive substring; `role` exact, as reads print it) or a RegExp,
   plus flags such as `{focused: true}`; a bare string matches `text` (label,
-  value, placeholder or id). Returns the first match or `null`, or every
-  match with `{all: true}`. Each element is `{index, role, label, value, id,
+  value, placeholder or id). Any other key throws at once, with a hint
+  (`Unknown query key: lable (did you mean label?)`), so a typo cannot make
+  `find` or `expect` match the wrong element; options such as `all`, `gone`
+  or `timeout` go in the second argument. Returns the first match or `null`,
+  or every match with `{all: true}`. Each element is `{index, role, label, value, id,
   placeholder, focused, selected, disabled, settable, actions, depth,
-  frame}`, with `frame` as `[x, y, w, h]` in image pixels. Use it to act in
+  frame}`, plus `rowCount` and `columnCount` on a table or list, with `frame` as `[x, y, w, h]` in image pixels. Use it to act in
   the same call: `await app.click((await app.find({role: "button", label:
-  "Save"})).index)`.
+  "Save"})).index)`. It reads up to `ax.maxNodes` first, and only when that
+  read was cut and has no match does it read again up to `ax.searchMaxNodes`
+  (10000), so a lookup in a small window costs one read. `{maxNodes}` sets
+  one limit and skips the second read.
 - `app.expect(query, {timeout, gone, message})` checks a step inside a
   script: it waits up to `timeout` ms (default 3000) for an element matching
   `query` (or, with `{gone: true}`, for none) and returns it. If the check
@@ -113,7 +135,8 @@ await calc.getAXState();
   Android each step is about a page, elsewhere `dy` lines (default 5). A
   negative `dy` scrolls back. Labels match as substrings, so use a RegExp
   such as `/^Row 3$/` for an exact label.
-- `app.nodes(options)` returns every element in that form, and
+- `app.nodes(options)` returns every element in that form (up to
+  `ax.searchMaxNodes`, or `{maxNodes}`), and
   `app.text(index)` the full text of one; reads cut text at 160 characters.
   Neither prints nor changes what the next read diffs against.
 - `app.ocr({window, languages, emit})` reads text from the window's
@@ -184,6 +207,31 @@ windows).
   background, which only accessibility reaches. A click on a menu item waits
   for the menu to close. `modifiers` is a list such as `["shift"]`.
 - `app.doubleClick(target)`, `app.rightClick(target)`.
+- **No-effect notice.** After `click`, `rightClick`, `typeText` or `setValue`,
+  nostrings reads the window again silently and compares it with the last
+  read: the window's tree as a read prints it, its title, and the app's
+  windows. If they are the same, it looks once more after 300 ms (for apps
+  that update late), then prints one line:
+  `(no visible change: Fixture's window "Nostrings Fixture" reads the same after click #12 as before it. ...)`.
+  The input may have been dropped, or it changed something a read doesn't
+  show (a sound, another app, the caret). A change prints nothing extra.
+  `app.lastEffect` is `"changed"`, `"none"`, or `null` when the action was
+  not checked, and `actions.log` records a `noEffect` line. The check needs
+  a baseline: a plain `getAXState()` (printed or `{emit: false}`) or the
+  previous check, at most 60 s old. Any other action of this handle in
+  between (`pressKey`, `scroll`, a menu) drops the baseline, so the next
+  click is not checked; a script that never reads pays nothing. Not
+  checked: double clicks; clicks on text fields, web areas (they place the
+  caret, which a read doesn't show) or menu bar items; an element index
+  that the baseline read didn't hold (another window); typing into a
+  password field or into a field whose text a read cuts at
+  `ax.maxTextLength`; trees cut at `ax.maxNodes`; drawn screens (two
+  elements or fewer). `"changed"` means the window differs from the
+  baseline, which input from elsewhere (the user, another handle) can cause
+  too. It costs one silent tree read per checked action, two when nothing
+  changed; the latency has not been measured. `"effectCheck": false` in the
+  config turns it off. Unit-tested with fake backends; the `smoke --macos`
+  check and Android have not been run yet.
 - `app.pressKey(keys, {repeat})`. xdotool syntax: `Return`, `Tab`, `Escape`,
   `BackSpace`, `Delete`, `Up`, `Page_Down`, `F5`, `super+a`, `shift+Tab`,
   `super+c` (super is Cmd on macOS). Select all is `super+a` on macOS, where
@@ -197,6 +245,18 @@ windows).
   lands as given (`lastRoute` starts with `ax-insert`); it fails with
   `exact_unavailable` when no text element has focus. Click or `focus()` the
   field first. `setValue` also sets text exactly, replacing the whole value.
+- `app.typeSecret(name, {exact})` types a password or token the user named
+  under `secrets` in `~/.nostrings/config.json`, without its value passing
+  through your script or your context: the host reads it from an environment
+  variable or the macOS Keychain and types it. Click or `focus()` the
+  password field first. By default it goes only into a password field (Mac
+  `AXSecureTextField`, Android password input) of an app listed for that
+  secret; anything else fails with `not_secure_field` or `denied` and types
+  nothing. On Android it replaces the field's text. The value is replaced by `[secret <name>]` in every read, OCR
+  result, error and log line. If no secret fits, ask the user to add one
+  (see SECURITY.md#secrets); do not ask them to paste the password to you.
+  `{exact: true}` (macOS) inserts through accessibility as `typeText` does;
+  password fields may refuse it (`exact_unavailable`).
 - `app.scroll(target, dy = 3, {dx, foreground, window})` or
   `app.scroll(target, {dy, dx, foreground, window})`. Positive `dy` scrolls
   down, in lines (not pixels), at most 500 per axis per call; larger amounts
@@ -211,8 +271,18 @@ windows).
   first; `ctrl+a` moves to line start on macOS.
 - `app.focus(index)` gives an element keyboard focus.
 - `app.selectText(index, {start, length})` selects text in a field.
-- `app.listActions(index)` and `app.performSecondaryAction(index, name)`
-  run an accessibility action such as `"Show Menu"` or `"Increment"`.
+- `app.performSecondaryAction(index, name)` runs any accessibility action
+  the element offers: a standard one such as `"Show Menu"` or `"Increment"`,
+  or a custom action the app defines, such as `"Archive"` on a mail row.
+  Apps put custom actions (archive, flag, delete, reply) behind swipe gestures
+  and hover buttons that a screenshot never shows; reads list them by title
+  after `actions:` (`12 row "Lunch on Friday" actions: Archive, Flag`), and
+  `nodes()`/`find()` return them in `actions`. Names match without case or
+  spaces, so `"archive"`, `"show menu"` and `"AXShowMenu"` all work. On macOS
+  a custom action is the `Name:Archive\nTarget:...` string AppKit reports; on
+  Android it is the action's label.
+- `app.listActions(index)` returns the element's raw action names
+  (`"AXPress"`, `"Name:Archive\nTarget:0x0\nSelector:(null)"`).
 - `app.activate()` brings the app to the front (rarely needed).
 
 ## macOS: menus, windows, files, and the rest of the Mac
@@ -276,6 +346,20 @@ Everything here works on the background route unless it says foreground.
 - A window on a Space that is not showing (another desktop, or a full-screen
   window you switched away from) cannot be read; reads fail with
   `other_space`. `app.activate()` switches there, as a person would.
+- An app that is busy or hung (it doesn't answer Accessibility within 2 s)
+  fails reads, and actions that look up its window, with `not_responding`,
+  so it is not mistaken for a windowless app or one on another Space. Wait
+  and retry; quit it if it stays stuck. (`app.menu()` on a hung app still
+  fails with its own menu-bar error.)
+- On a locked Mac (or while another user's session is on screen), reads,
+  screenshots and actions fail at once with `locked` and a message saying
+  the screen is locked; nothing is typed or clicked, and no approval dialog
+  opens behind the lock screen. The check runs when each request starts, so
+  a long `typeText` or drag that began unlocked runs to its end. Where synthetic keys and clicks go behind
+  the lock screen is untested, and the password field is one candidate, so
+  nostrings does not try. Unlock the Mac and run the cell again. `nostrings doctor`
+  warns while the Mac is locked. Not yet verified on a locked Mac (unit
+  tests and a Swift type check only).
 - SwiftUI controls (toggles, pickers, sliders, steppers, menus, lists) read
   and act like AppKit ones.
 - Chromium browsers and Electron apps (Chrome, VS Code, Slack...) build their
@@ -306,6 +390,15 @@ Everything here works on the background route unless it says foreground.
   it goes to the folder (Cmd+Shift+G), sets the file name in a save panel,
   and presses Open or Save unless `{confirm: false}`. Panels run in their own
   macOS process that takes no background keys, so this is foreground.
+  It checks the panel before each step rather than typing blind: with no open
+  or save panel showing it throws `no_file_panel` before any key; it waits up
+  to 3 s for the Go to Folder field and throws `go_to_folder_missing` if it
+  never shows; `go_to_folder_failed` means the field stayed open (the folder
+  may not exist); `file_panel_open` means the panel was still up 3 s after
+  confirming (a replace prompt, for example). A panel is a sheet, or its own
+  window for an app-modal panel, that holds a file list or a Save As field.
+  Open it and wait for it before calling: `await app.expect({role: "sheet"})`
+  for a sheet.
 - `app.dropFiles(target, paths)` drags files from this Mac onto a target, as a
   person would. Foreground: it uses the real pointer, then puts it back.
   Asks first (`macos:files`).
@@ -344,6 +437,49 @@ These are not one app, so each asks first under its own key.
   be approved too, except for system hotkeys (Spotlight, Mission Control,
   screenshots, the app switcher) and while Spotlight's panel is open.
 - The Dock is an app: `ui.getApp("Dock")`.
+
+### Web pages through DevTools (Chromium and Electron)
+
+The accessibility tree already shows web content in Chrome, Edge and Electron
+apps (VS Code, Slack, Discord...). When it is too thin (no labels, text cut
+short) and you need exact text, attributes or CSS selectors, `app.dom` reads
+the page itself over the Chrome DevTools Protocol. It is read only, and it
+only attaches to a debugging port the user opened: nostrings never relaunches
+an app, adds a flag or opens a port.
+
+The app must already have one of:
+- been started with `--remote-debugging-port=<port>` (for example
+  `open -a Slack --args --remote-debugging-port=9222`). Chrome 136 and later
+  accept this only with a separate `--user-data-dir`, not your usual profile.
+- Chrome 144 or later: remote debugging turned on at
+  `chrome://inspect/#remote-debugging`. Chrome then asks the user to allow
+  the connection.
+
+Otherwise `app.dom` throws `no_devtools` (retry: `fix_first`) with these
+steps. nostrings also checks that the port is held by that app's own process.
+The first read asks first under `macos:devtools:<bundle id>` (after the app's
+own approval), because a page can hold text the window does not show.
+
+- `app.dom.targets()` prints and returns the pages it can read (windows,
+  tabs, webviews): `[{id, type, title, url}]`.
+- `app.dom.query(selector, {target, max, maxText})` returns elements that
+  match a CSS selector (first 50; `max` up to 500), each
+  `{tag, id, classes, role, name, aria-label, title, placeholder, href, type,
+  data-testid, text, value, checked, disabled, visible, rect}`. `rect` is
+  `[x, y, w, h]` in the page's CSS pixels, not screen points; to click, find
+  the element in the accessibility tree by its text. A password field's value
+  is never returned (it says `password: true`). The array's `count` is the
+  total number of matches.
+- `app.dom.text(selector?, options)` returns the rendered text (innerText) of
+  the page's body, or of each match (up to 20,000 characters each; `maxText`).
+- `app.dom.html(selector?, options)` returns outerHTML.
+
+With several pages, nostrings reads the one whose title the app's front window
+shows; pass `{target}` (an id from `targets()`, or text in a title or URL) to
+pick another. Reads run in an isolated world, so the page's own scripts
+neither see them nor change what they return. Each read is in the action log
+(`action: "dom"`). Tested against Chromium on Linux (headless) with unit tests
+for the macOS route; not yet run on a Mac with an Electron app.
 
 ## Saved scripts
 
@@ -391,6 +527,31 @@ On the foreground route a script brings an app forward at most once per call.
 Every action is appended to `~/.nostrings/actions.log` when it ends, with the
 route it took or the error code it failed with (typed text is logged as a
 length only).
+
+### Several sessions, one app
+
+Several sessions (two agents, or named CLI sessions) can run at once, but
+only one acts in a given app at a time. A session's first action in an app
+(a click, key, typed text, `activate`, a menu press) takes a lease on it,
+and each later action renews it. Another session's action in that app then
+fails with `app_in_use` before anything is sent; the message names the
+holding session (its client name and process) and how many seconds remain.
+Retrying is `safe`, and the refusal is in `actions.log`. Reads
+(`getAXState`, `find`, screenshots, OCR) never take or check a lease, so a
+second session can still watch, and neither does `ui.getApp` launching an
+app without bringing it forward. An action that was refused or denied
+gives back a lease it had just taken; a long action renews it when it ends.
+
+The lease ends `leaseSeconds` (default 60) after the holder's last action,
+at once when its session ends or resets (`js_reset`, `nostrings reset`,
+the MCP client quitting), or when its process is gone. `"leaseSeconds": 0`
+turns leases off. Apps are keyed by bundle id on the Mac. On Android only
+apps on the phone's own screen are leased, by phone and package; a hidden
+screen is the session's own already, and `callAppFunction` does not touch
+the screen. System surfaces (the whole screen, the clipboard, global keys,
+dropped files) are not leased, and foreground input goes to whatever app
+is in front. Leases are files under `~/.nostrings/leases`.
+They keep well-behaved sessions apart; they are not a security boundary.
 
 ## Android
 
@@ -445,7 +606,9 @@ await clock.getAXState();
   same time, each with its own hidden screens and element indices. One app
   can be open in only one session at a time, on a hidden screen or the
   phone's (opening it on the phone's screen would pull the other session's
-  copy over); a second fails with `open_in_other_session`. A session that
+  copy over); a second fails with `open_in_other_session`. On the phone's
+  own screen, an app is held by one session at a time the same way as on
+  the Mac (`app_in_use`, see "Several sessions, one app"). A session that
   switches its own handle to `{foreground: true}` brings its hidden copy to
   the phone's screen. Ending a session closes its hidden screens.
 - If an app on a hidden screen moves itself to the phone's own screen (some
@@ -475,7 +638,12 @@ await clock.getAXState();
   shell command, so a build that has it) as `[{package, id, enabled,
   schema}]`, and `phone.callAppFunction(pkg, id, params, {timeout})` runs
   one and returns the app's result document, a step with no screen at all
-  (`timeout` in milliseconds, default 30000, at most 300000).
+  (`timeout` in milliseconds, default 30000, at most 300000; a call over
+  120 s also needs a longer script time limit, `timeout_ms`).
+  Numbers inside `params` may be any finite JSON number, including epoch
+  milliseconds; the app's schema decides their range. Integers are exact
+  only up to 2^53, so send larger ids as strings. Payloads still have
+  the broker's nesting and array-length limits.
   Listing asks once per session under the `ask` approval setting (key
   `android:appfunctions`; it shows which apps are installed); a call asks
   like opening that app, and once per session on a locked phone. Both are
@@ -562,6 +730,75 @@ await clock.getAXState();
   connection, a private display, a tap on it), naming the vendor setting that
   usually blocks a failed probe;
   `nostrings smoke --android` runs an end-to-end check with a test app.
+
+## Errors and retries
+
+An error with a `code` also has `retry` and `hint`. `retry` says whether
+calling again is safe:
+
+- `safe`: nothing changed; the same call may work after a short wait.
+- `check_first`: the action may have happened, in whole or in part; read the
+  screen before repeating it, so it is not done twice.
+- `fix_first`: nothing changed, and the same call fails until the cause is
+  fixed (the hint says how).
+- `no`: don't retry. The user refused or stopped it, or the device can't
+  do it; ask the user or take another route.
+
+A script can branch on it (`catch (e) { if (e.retry === "safe") ... }`).
+An error a cell does not catch prints one more line under its message:
+`[stale_index] retry: fix_first. Read the tree again and use the new index.`
+A code not in this table counts as `check_first`. Errors without a code
+(syntax errors, `expect` failures, a script's own `throw`) have no `retry`.
+"Nothing changed" holds for the one backend request that failed. A call made
+of several steps (`choosePath`, `typeText` over several lines, foreground
+input that first brings the app forward) may have done earlier steps, so
+after a failed multi-step call, read before repeating it.
+
+| Code | Retry | Hint |
+|---|---|---|
+| `denied` | `no` | The user or the deny list refused this app. Don't retry; ask the user. |
+| `not_allowed` | `no` | The app is not on the allow list. Ask the user to run nostrings allow with the app's name. |
+| `needs_approval` | `no` | No dialog could ask the user. Ask them, then they run the command in the message. |
+| `stopped` | `no` | The user or a time limit stopped the call. Don't redo it unless the user asks. |
+| `cancelled` | `no` | The call was cancelled before it ran (Escape or Stop). Don't redo it unless the user asks. |
+| `open_on_phone` | `no` | The user has this app open on the phone. Nothing changed; ask them to close it, or use {foreground: true}. |
+| `open_in_other_session` | `no` | Another nostrings session has this app open. Wait for it to finish. |
+| `unsupported` | `no` | This device can't do this. Take another route. |
+| `hidden_unavailable` | `no` | Hidden screens need Android 14 or later. Use {foreground: true}. |
+| `not_visible` | `safe` | The app or element is not on screen (starting, closed, or scrolled away). Wait, app.activate() or scroll, then retry. |
+| `app_in_use` | `safe` | Another nostrings session is acting in this app; nothing was sent. Retry after the seconds in the message, or work in another app. |
+| `busy` | `safe` | An approval dialog is open or too many requests are queued. Retry once it clears. |
+| `activate_failed` | `safe` | Bringing an app forward twice does no harm. If it keeps failing, a modal dialog or another Space may be in the way. |
+| `background_unavailable` | `safe` | nostrings falls back to foreground input by itself. |
+| `background_unconfirmed` | `safe` | nostrings falls back to foreground input by itself. |
+| `locked` | `fix_first` | The screen is locked. Wait for the user to unlock it. |
+| `stale_index` | `fix_first` | Read the tree again and use the new index. |
+| `no_window` | `fix_first` | The window is gone or not capturable. Check app.windows() and pick another. |
+| `no_frame` | `fix_first` | The element is not on screen. Scroll it into view or use another element. |
+| `not_found` | `fix_first` | Nothing matched. Check the name (ui.apps()) or the query. |
+| `not_running` | `fix_first` | The app has quit. Open it again (app.activate()). |
+| `permission` | `fix_first` | An OS permission is missing. Run nostrings doctor and ask the user to grant it. |
+| `bad_key` | `fix_first` | Nothing was pressed. Fix the key name. |
+| `bad_request` | `fix_first` | Fix the arguments. |
+| `not_owned` | `fix_first` | That window belongs to another app. Use this app's window. |
+| `outside_app` | `fix_first` | Nothing was sent: another window covers that point. Raise this app's window or use another point. |
+| `other_space` | `fix_first` | The window is on another Space. app.activate() switches there. |
+| `label_only` | `fix_first` | Nothing was renamed. Follow the steps in the message. |
+| `phone_screen_only` | `fix_first` | This key acts on the phone's own screen. Use {foreground: true}. |
+| `not_secure_field` | `fix_first` | Nothing was typed. Click the password field (with the app in front) first. |
+| `no_file_panel` | `fix_first` | Nothing was typed. Open the file panel first. |
+| `no_devtools` | `fix_first` | No usable DevTools port. The user must start the app with --remote-debugging-port or turn on Chrome's toggle. |
+| `go_to_folder_missing` | `fix_first` | No path was typed. Read the tree to see what the panel shows. |
+| `not_responding` | `check_first` | The app is busy or hung. Reads are safe to repeat after a wait; an action may still land, so read before repeating it. |
+| `action_failed` | `check_first` | Apps sometimes report a failure for an action that worked. Read before repeating it. |
+| `go_to_folder_failed` | `check_first` | The panel may be in another folder now. Read the tree before trying again. |
+| `file_panel_open` | `check_first` | The file may already be saved or chosen, or a prompt is showing. Read the tree first. |
+| `moved_to_phone_screen` | `check_first` | The app moved itself to the phone's screen. Read it before acting again. |
+| `exact_unavailable` | `check_first` | Text with several lines may be partly inserted. Read the field, focus a text field, or use typeText(). |
+| `timeout` | `check_first` | The call may still have run. Check its effect before repeating it. |
+| `app_function_error` | `check_first` | The app reported an error; it may have done part of the work. Check before repeating. |
+| `failed` | `check_first` | Unknown failure; the action may have happened. Read before repeating it. |
+| `error` | `check_first` | Unknown failure; the action may have happened. Read before repeating it. |
 
 ## Known limits
 

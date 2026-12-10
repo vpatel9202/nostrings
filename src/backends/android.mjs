@@ -30,7 +30,7 @@ const SERVER_CLASS = "com.nostrings.server.Server";
 // Methods that only read the app list or the server's own state.
 const UNGATED = new Set(["hello", "ping", "permissions", "listApps", "resolveApp", "resolveIntent", "forget", "cursor", "inspect", "waitEvent", "waitQuiet", "_createDisplay", "_displayTree", "_removeRecents", "_tapDisplay", "_events", "_nodeInfo"]);
 // Methods that act. Each checks the window it acts on and the lock screen.
-const ACTING = new Set(["activate", "keys", "type", "click", "scroll", "drag", "longPress", "touches", "performAction", "setValue", "focusElement", "selectText"]);
+export const ACTING = new Set(["activate", "keys", "type", "click", "scroll", "drag", "longPress", "touches", "performAction", "setValue", "focusElement", "selectText"]);
 
 function adbPath() {
   if (process.env.NOSTRINGS_ADB) return process.env.NOSTRINGS_ADB;
@@ -293,6 +293,7 @@ export class AndroidBackend extends EventEmitter {
     this.approved = new Set(); // packages approved this session, and lock grants
     this.names = new Map(); // package -> label, for dialogs
     this.transport = null;
+    this.hardware = null;
     this.child = null;
     this.pending = new Map();
     this.nextId = 1;
@@ -318,7 +319,9 @@ export class AndroidBackend extends EventEmitter {
     }
     const transport = await resolveSerial(this.serial);
     this.transport = transport;
-    const socket = brokerSocket(await hardwareSerial(transport), serverBuild());
+    // One phone over USB and wireless debugging is one hardware serial.
+    this.hardware = await hardwareSerial(transport);
+    const socket = brokerSocket(this.hardware, serverBuild());
     // The phone's broker (android-broker.mjs) owns its one server; start it
     // if no session has.
     let conn = await openSocket(socket).catch(() => null);

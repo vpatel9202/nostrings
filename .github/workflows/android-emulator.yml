@@ -1,22 +1,33 @@
 name: android-emulator
 # The Android smoke tests (one session and two at once) on x86_64 emulators,
-# on Linux runners with KVM. Runs by
-# hand for now.
+# on Linux runners with KVM: on pull requests that touch Android code, and by
+# hand (`gh workflow run android-emulator.yml`).
 on:
-  # By hand until the known emulator failures are fixed (bead: smoke --android
-  # fails on API 35 and 37); then on pull requests that touch Android code.
   workflow_dispatch:
+  pull_request:
+    paths:
+      - native/android/**
+      - src/backends/android.mjs
+      - src/api.mjs
+      - src/broker.mjs
+      - package.json
+      - src/smoke.mjs
+      - .github/workflows/android-emulator.yml
+concurrency:
+  group: android-emulator-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   smoke:
     strategy:
       fail-fast: false
       matrix:
-        api: [34, 35, 36]
+        api: [34, 35, 36, "37.0"]
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    # Informational until the known emulator failures are fixed (web typing of
-    # non-ASCII text, phone-screen launches on API 35): see docs/testing.md.
-    continue-on-error: true
+    # API 36: the fixture's WebView renderer crashes once per boot on this
+    # image; informational until its web check is green in several runs
+    # (docs/testing.md, Emulator CI 2026-12-09).
+    continue-on-error: ${{ matrix.api == 36 }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -42,6 +53,8 @@ jobs:
           sh native/android/build.sh
       - run: npm ci
       - name: Smoke on the API ${{ matrix.api }} emulator
+        env:
+          NOSTRINGS_SMOKE_DUMP: ${{ github.workspace }}/smoke-dump
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api }}
@@ -50,5 +63,31 @@ jobs:
           disable-animations: true
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
+            mkdir -p smoke-dump
             adb -s emulator-5554 shell input keyevent 82 || true
-            node bin/nostrings.mjs smoke --android --serial emulator-5554; one=$?; node bin/nostrings.mjs smoke --android --sessions 2 --serial emulator-5554; two=$?; exit $((one | two))
+            node bin/nostrings.mjs smoke --android --serial emulator-5554; one=$?; node bin/nostrings.mjs smoke --android --sessions 2 --serial emulator-5554; two=$?; adb -s emulator-5554 logcat -d > smoke-dump/logcat.txt || true; exit $((one | two))
+      - name: Print what failing checks saw
+        if: always()
+        run: |
+          ls -la smoke-dump || true
+          for f in smoke-dump/*.txt; do [ "$(basename "$f")" = logcat.txt ] && continue; echo "== $f"; cat "$f"; done 2>/dev/null || true
+          grep -iE "nostrings|chromium|cr_|webview" smoke-dump/logcat.txt | grep -iE "error|exception|fail" | tail -40 || true
+          grep -iE "lmkd|lowmemory|kill|sandboxed_process|privileged_process|has died|Process .* died|renderer|freez" smoke-dump/logcat.txt | grep -viE "variations" | tail -60 || true
+          python3 - <<'PY' || true
+          import base64, glob, struct, zlib
+          for f in sorted(glob.glob("smoke-dump/*.raw")):
+              raw = open(f, "rb").read()
+              w, h = struct.unpack("<II", raw[:8])
+              px = raw[len(raw) - w * h * 4:]
+              rows = b"".join(b"\0" + bytes(px[(y * w + x) * 4 + c] for x in range(0, w, 2) for c in range(3)) for y in range(0, h, 2))
+              chunk = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
+              png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", (w + 1) // 2, (h + 1) // 2, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows, 9)) + chunk(b"IEND", b"")
+              print("PNG", f, w, h, base64.b64encode(png).decode())
+          PY
+      - name: Keep what failing checks saw
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-dump-api${{ matrix.api }}
+          path: smoke-dump
+          if-no-files-found: ignore

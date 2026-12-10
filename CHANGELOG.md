@@ -2,6 +2,178 @@
 
 ## Unreleased
 
+- `app.dom` (macOS): read a Chromium or Electron app's web pages through
+  DevTools when the accessibility tree is too thin: `targets()`,
+  `query(selector)` (tag, text, attributes, value, visibility, rect),
+  `text()` and `html()`. Attach only and read only: it uses a debugging port
+  the user opened (`--remote-debugging-port`, or Chrome 144+'s
+  chrome://inspect toggle), checks that the app's own process holds it,
+  and asks first under `macos:devtools:<bundle id>`. Scripts send a CSS
+  selector; the broker sends a fixed read run in an isolated world. New
+  error code `no_devtools`. Design in docs/internal/cdp-design.md. Tested
+  against headless Chromium on Linux and with unit tests; not yet run on a
+  Mac with an Electron app.
+- Android: typing into a web page field no longer falls back to key events
+  when the WebView applies the text late. Non-ASCII text failed with "no key
+  on the virtual keyboard"; for ASCII text the same race would type it twice
+  (not observed). The server
+  now re-checks the field for up to 1 s. When typing does fail, the error
+  says why (no focused field, not editable, or the field did not take the
+  text). Found and verified on CI emulators, API 34 to 37.
+- `smoke --android` passes on API 34, 35 and 37 CI emulators (bead
+  ns-0bq.6): display 0 is parked on a screen that holds still, the web page
+  gets time to draw, and ListView's missing row count on API 34 to 36 is
+  reported, not failed. The emulator workflow now runs API 37 and runs on
+  pull requests that touch Android code. Details in docs/testing.md.
+- Sessions no longer interleave in one app. A session's first action in an
+  app takes a lease on it (bundle id on the Mac; phone and package for
+  apps on an Android phone's own screen), renewed by each action; another
+  session's action there fails with `app_in_use` (retry: `safe`) naming
+  the holder and the seconds left, before anything is sent, and logs the
+  refusal. Reads, and `ui.getApp` launching an app in the background, are
+  never blocked. The lease ends `leaseSeconds` (default 60, a whole
+  number; `0` turns it off) after the last action, when the session resets
+  or ends, or when its process exits. Leases are files under
+  `~/.nostrings/leases`. Unit-tested across two brokers with fake
+  backends; not yet run with two agents on a Mac or phone.
+
+- Run traces: with `"trace": {"enabled": true}` in the config or
+  `NOSTRINGS_TRACE=1`, each session writes `~/.nostrings/traces/<start>/`
+  with `trace.jsonl` (each call's code; every request with params, timing,
+  route, a short result or its size, or the error; stops; and the text the
+  agent got) and the images it got. `nostrings trace` writes a static
+  `index.html` for the newest trace (or a named one); `--list` lists them.
+  `trace.keep` (default 20) deletes the oldest folders of finished
+  sessions; a trace stops at 256 MB. `typeSecret` values are scrubbed as in
+  replies. Off by default. Unit-tested on Linux with fake backends, plus an
+  end-to-end run through the real runner and the page rendered in
+  Chromium; not yet run with `smoke --macos` on a Mac.
+- Errors say whether a retry is safe. Every coded error now carries
+  `e.retry` (`safe`, `check_first`, `fix_first` or `no`) and a one-line
+  `e.hint`, and an uncaught one prints `[code] retry: ... hint` under its
+  message, so an agent can tell a refused call (`stale_index`: nothing
+  happened, read again) from one that may already have acted
+  (`action_failed`, `not_responding`: read before repeating). The table is
+  in docs/api.md ("Errors and retries"); unknown codes count as
+  `check_first`. Unit-tested with a fake backend; the macOS and Android
+  backends are unchanged, since the hints are added in the script layer.
+
+- No-effect notice: after a `click`, `rightClick`, `typeText` or `setValue`,
+  nostrings reads the window again without printing it and compares it with
+  the last read. If nothing changed (checked twice, 300 ms apart), one line
+  says `(no visible change: ...)`, so an agent does not assume a dropped
+  click worked. `app.lastEffect` is `"changed"`, `"none"` or `null`, and
+  `actions.log` gets a `noEffect` line. It runs only after a plain read or
+  an earlier check (at most 60 s old), skips cases a read can't show
+  (double clicks, text-field and web-area clicks, menu bar items, password
+  fields, text cut at `ax.maxTextLength`, truncated trees, drawn screens),
+  and costs one silent tree read per checked action. `"effectCheck": false`
+  turns it off. The JS code is shared by macOS and Android; unit-tested
+  with fake backends only, the `smoke --macos` check and Android are not
+  yet run.
+- `app.typeSecret(name)` types a password or token without it entering the
+  agent's context. Secrets are named in the config under `secrets`, each
+  read from an environment variable or the macOS Keychain and limited to the
+  apps listed for it. The script sends only the name; the host reads the
+  value and Nostrings Helper (or the Android server) types it only into a
+  password field of a listed app, checked right before typing, unless the
+  entry sets `"anyField": true`. Every reply, error and action log line has
+  the value replaced by `[secret <name>]`. Values must be 8+ characters on
+  one line; low-entropy secrets and listed browsers have limits described
+  in SECURITY.md#secrets. The
+  helper changed: run `nostrings setup`. Unit-tested and type-checked in CI;
+  its 3 `smoke --macos` checks pass on a Mac (macOS 27.2); the Android
+  path is not yet run on a device.
+
+- Config typos are no longer ignored. A word setting outside its choices
+  (`"input": "fg"`, `"screenshot": {"format": "jpg"}`, `androidScreen`) or a
+  value of the wrong type or out of range (`"cursor": "false"`,
+  `"timeoutMs": 0`) is now an error naming the
+  key and what it takes; before, `input` and `screenshot.format` quietly
+  fell back to the default. Unknown keys are ignored with a warning and a
+  did-you-mean hint (`ax.maxnodes (did you mean ax.maxNodes?)`), shown in
+  the first script result of a session, by `nostrings config` and by
+  `nostrings doctor`. `getScreenshot({format: "jpg"})` and
+  `ui.screenshot()` throw instead of returning a PNG. A config with a
+  wrong-type value that happened to work before now fails; the message
+  says which key to fix.
+- `ax.outlineAbove` (default 250) is now in the defaults, so
+  `nostrings config` shows it, and `docs/cli.md` documents it along with
+  `androidScreen`, `androidSettleMs`, `nostrings conformance`,
+  `smoke --android` and every CLI flag.
+- macOS focus guard: giving focus back now checks for about 300 ms that the
+  user's app is in front and sets it again if not. One set could lose to the app's activation still
+  in progress, which left the app in front although the guard reported a
+  restore (the `smoke --macos` focus check failed in 3 of 9 runs on
+  2026-11-30, ns-pp8). If it still fails, the next read says focus was left
+  with the app instead of claiming a restore. The helper changed: run
+  `nostrings setup`. Type-checked in CI; not yet run on a Mac.
+- nostrings installs as a plugin in Claude Code, Codex and Antigravity: one
+  command brings the MCP server (`npx -y nostrings@X.Y.Z mcp`, pinned to the
+  release) and the skill. The repository root is the plugin and its own
+  marketplace; see docs/agents.md#plugins. On a Mac, `npx -y nostrings@<version> setup`
+  still has to run once for the permissions, and the missing-helper error now
+  names that command. `npm run version:bump` also updates the plugin
+  manifests. Installed from GitHub and listed with Claude Code 2.1.340 and
+  Codex CLI 0.174.0 on Linux; Antigravity and a GUI run on a Mac through the
+  plugin are untested.
+- A locked Mac, or one showing another user's session, fails reads,
+  screenshots and actions at once with `locked` and a message saying the
+  screen is locked, instead of sending keys and clicks behind the lock
+  screen (where they could reach the password field) or waiting two minutes
+  on an approval dialog nobody can see. `ping` and
+  `nostrings doctor` report it. Detection uses the session's
+  `CGSSessionScreenIsLocked` flag (undocumented) and the public
+  `kCGSessionOnConsoleKey`. The helper changed: run `nostrings setup`.
+  Unit-tested and type-checked; not yet run on a locked Mac.
+- Tables, outlines and lists show their size in reads, for example
+  `12 table "Files" (200 rows, 3 columns)`, and `nodes()`/`find()` records
+  carry `rowCount` and `columnCount`. The count includes rows scrolled out
+  of view, so an agent can tell whether it has seen every row without
+  paging or printing them all. On macOS (tables, outlines, grids) the
+  helper changed: run `nostrings setup`. On Android it comes from the
+  list's collection info, so the server changed too. Unit-tested; the new
+  `smoke --macos` and `smoke --android` checks have not run yet.
+- `app.choosePath()` no longer types into the app when no open or save panel
+  is showing: it throws `no_file_panel` before sending any key. It waits up to
+  3 s for the Go to Folder field instead of a fixed 900 ms, so a slow sheet no
+  longer gets the path in the panel's name field, and it throws when the field
+  stays open (`go_to_folder_failed`) or the panel is still up after
+  confirming (`file_panel_open`) instead of reporting success.
+- A macOS app that is busy or hung (it doesn't answer Accessibility within
+  2 s) fails reads, and actions that look up its window, with
+  `not_responding` and a message naming
+  it, instead of `other_space`. A hung app looked windowless, so its
+  on-screen windows were reported as on another Space; one run spent 22
+  round trips on that wrong lead. The helper changed: run `nostrings setup`.
+- Custom accessibility actions, such as Archive on a mail row, show in reads
+  by title (`actions: Archive`) and in `nodes()`/`find()` results, and
+  `performSecondaryAction(index, "Archive")` runs them. On macOS they were
+  left out of reads and could only be run by passing AppKit's raw
+  `Name:Archive\nTarget:0x0\nSelector:(null)` string. Android custom actions
+  keep their label's case in reads (they were lowercased).
+- `find`, `expect`, `scrollTo` and `menuExtra` throw on a query key they do
+  not know, with a did-you-mean hint, instead of ignoring it: `{lable: "Save"}`
+  used to match every element, so `expect` passed on the wrong one. A script
+  that relied on an ignored key now fails at that call. A flag such as
+  `focused` must be `true` or `false`: `{focused: "true"}` matched nothing.
+- `find()`, `expect()`, `scrollTo()`, `text()` and `nodes()` reach controls
+  past the 800-element cut of a printed read. The tree is walked depth first,
+  so in a large window (a long list or table) a button after the list was cut
+  off and `find()` returned `null` for a control on screen. A lookup now reads
+  again up to 10000 elements (`ax.searchMaxNodes`) when the first read was cut
+  and has no match; printed reads keep the 800 cap and their note now says
+  that `find()` reads further (#71).
+- The `js` MCP tool text names `app.select()`, `app.contextMenu()` and
+  `app.menu()`, so agents pick pop-up items in one step instead of a click,
+  a read and a second click (#68).
+- Android AppFunctions accept large finite numbers in their `params`, such
+  as epoch-millisecond timestamps and ids. GUI control number limits and
+  payload nesting/array-length limits still apply (#63).
+- `phone.callAppFunction()` timeouts over 60000 ms are honored up to the
+  documented 300000; the broker used to cut them to 60000 without saying so.
+- The broker refuses a request param named `__proto__`, which could set the
+  checked object's prototype and slip a value past the clamps.
 - Breaking: `phone.callAppFunction()` `timeout` is now in milliseconds like every
   other timeout (default 30000, at most 300000; it was seconds). A value that
   is not a positive number or is over the cap is refused with `bad_request`

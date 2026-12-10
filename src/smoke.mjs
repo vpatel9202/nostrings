@@ -10,9 +10,10 @@ import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 
 // A session's first result can start with a "nostrings warning:" line (an
-// unsandboxed runner on Linux, for one); checks compare what follows.
+// unsandboxed runner on Linux, for one) or a "nostrings note:" line (where
+// the run trace is); checks compare what follows.
 function withoutWarnings(text) {
-  return text.split("\n").filter((line) => !line.startsWith("nostrings warning:")).join("\n").trim();
+  return text.split("\n").filter((line) => !line.startsWith("nostrings warning:") && !line.startsWith("nostrings note:")).join("\n").trim();
 }
 
 const cli = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "bin", "nostrings.mjs");
@@ -196,6 +197,17 @@ JSON.stringify({ afterClick, afterDrag, before, afterScroll, route: te.lastRoute
 // run and removed after it unless `keep`. Failure details print only the
 // fixture's own labels and error codes, never other screen content.
 // Where two display-0 captures differ, as "in [x0,y0]-[x1,y1] (n px)".
+// For CI: when NOSTRINGS_SMOKE_DUMP names a folder, a failing check leaves
+// what it saw there (a tree, a raw screencap of an emulator's screen).
+function dump(name, data) {
+  const dir = process.env.NOSTRINGS_SMOKE_DUMP;
+  if (!dir) return;
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, `${process.pid}-${name}`), data);
+  } catch {}
+}
+
 function changedBox(a, b) {
   if (!a.body || !b.body || a.body.length !== b.body.length) return "";
   let x0 = Infinity, y0 = Infinity, x1 = -1, y1 = -1, n = 0;
@@ -237,7 +249,8 @@ export async function runAndroidSmoke({ serial, keep = false } = {}) {
   }
   // The user's screen, watched from outside nostrings: which display has top
   // focus, and a hash of display 0 without its status and navigation bars.
-  // Only the hash is kept, never the image.
+  // Only the hash is kept, never the image (on an emulator, a failing check
+  // may write it to $NOSTRINGS_SMOKE_DUMP).
   const emulator = transport.startsWith("emulator-");
   const watch = async () => {
     const focus = (await adb(["-s", transport, "shell", "dumpsys", "window"]).catch(() => "")).match(/mTopFocusedDisplayId=(-?\d+)/)?.[1] ?? null;
@@ -249,20 +262,28 @@ export async function runAndroidSmoke({ serial, keep = false } = {}) {
       const crypto = await import("node:crypto");
       const body = raw.subarray(header + Math.floor(h * 0.08) * w * 4, header + Math.floor(h * 0.92) * w * 4);
       hash = crypto.createHash("sha1").update(body).digest("hex");
-      return { focus, hash, body, w, top: Math.floor(h * 0.08) };
+      return { focus, hash, body, w, top: Math.floor(h * 0.08), raw };
     } catch {}
     return { focus, hash };
   };
   // An emulator's home screen updates its app suggestions after any launch,
-  // hidden or not; a static Files screen shows only what nostrings changes.
+  // hidden or not, so display 0 shows a screen that holds still: the "About"
+  // settings page, as the two-session smoke uses. (Files was used before, but
+  // its empty state draws late and animates, and failed this check on CI
+  // emulators. Settings is started with `am`, not nostrings, so no approval
+  // dialog is involved.) Then wait until two captures 2 s apart agree, so a
+  // slow first draw is not read as nostrings' doing.
   if (emulator) {
     await adb(["-s", transport, "shell", "input", "keyevent", "KEYCODE_WAKEUP"]).catch(() => {});
     await adb(["-s", transport, "shell", "wm", "dismiss-keyguard"]).catch(() => {});
-    // (Not Settings: it is an ask-first app, and a stray inspect of it would
-    // raise an approval dialog on the Mac.)
-    const files = (await adb(["-s", transport, "shell", "cmd", "package", "resolve-activity", "--brief", "-c", "android.intent.category.LAUNCHER", "-a", "android.intent.action.MAIN", "com.google.android.documentsui"]).catch(() => "")).trim().split("\n").at(-1);
-    if (files && files.includes("/")) await adb(["-s", transport, "shell", "am", "start", "-W", "-n", files]).catch(() => {});
-    await new Promise((r) => setTimeout(r, 1500));
+    await adb(["-s", transport, "shell", "am", "start", "-W", "-a", "android.settings.DEVICE_INFO_SETTINGS"]).catch(() => {});
+    let last = null;
+    for (let i = 0; i < 15; i++) {
+      await new Promise((r) => setTimeout(r, 2000));
+      const now = (await watch()).hash;
+      if (now && now === last) break;
+      last = now;
+    }
   }
   const before = await watch();
   // The fixture is ours: skip its dialog. Ask-first apps and a locked phone still ask.
@@ -327,10 +348,11 @@ JSON.stringify({ got, back: Boolean(await fx.find({ role: "button", label: "Tap 
 
     const web = await run(`
 await fx.click((await fx.find({ role: "button", label: "Web screen" })).index);
-let heading, link, greet;
+let heading, link, greet, failedTree;
 try {
-await sleep(1000);
-heading = (await fx.find({ role: "heading" }))?.label;
+// A cold WebView on a slow emulator can take several seconds to draw.
+heading = (await fx.expect({ role: "heading" }, { timeout: 20000 }).catch(() => null))?.label;
+if (!heading) failedTree = await tree().catch(() => null);
 await fx.click((await fx.find({ role: "link" })).index);
 // The output line, by its text: older WebViews expose no HTML ids.
 const out = async () => (await fx.find({ role: "text", label: /^(nothing yet|link tapped|hello)/ }))?.label;
@@ -341,13 +363,15 @@ await fx.click((await fx.find({ role: "button", label: "Greet" })).index);
 greet = await out();
 } catch (e) {
   greet = "error: " + e.message.split("\\n")[0];
+  failedTree = await tree().catch(() => null);
 } finally {
   // Back to the main screen even after a failure, so later steps still run.
   await fx.pressKey("Back");
   await sleep(400);
   if (/window "keyboard/.test(await tree())) await fx.pressKey("Back");
 }
-JSON.stringify({ heading, link, greet, back: Boolean(await fx.find({ role: "button", label: "Tap me" })) });`);
+JSON.stringify({ heading, link, greet, failedTree, back: Boolean(await fx.find({ role: "button", label: "Tap me" })) });`);
+    if (web.failedTree) dump("web-failure-tree.txt", web.failedTree);
     step("web content reads (heading, link)", web.heading === "Web fixture", web.error ?? `heading ${web.heading}`);
     step("web link, typing and button work", web.link === "link tapped" && web.greet === "hello nostrings é 😀 日本" && web.back === true, web.error ?? `${web.link} / ${web.greet} / back ${web.back}`);
 
@@ -378,6 +402,16 @@ await fx.scroll([listAt[0] + listAt[2] / 2, listAt[1] + listAt[3] / 2], 15);
 const t = await tree();
 JSON.stringify({ row0: /button "Row 0"/.test(t), first: t.match(/button "(Row \\d+)"/)?.[1] });`);
     step("scroll moves the list", scrolled.row0 === false, scrolled.error ?? `first row ${scrolled.first}`);
+    const listLine = await run(`JSON.stringify({ line: (await tree()).match(/^\\s*\\d+ list[^\\n]*/m)?.[0]?.trim() })`);
+    // Android 14 to 16 ListView reports its count as -1 on purpose (AOSP
+    // change "Use -1 for ListView CollectionInfo"), so there is nothing to
+    // show; a count that is there must be right.
+    const sdk = Number((await adb(["-s", transport, "shell", "getprop", "ro.build.version.sdk"]).catch(() => "")).trim());
+    if (sdk >= 34 && sdk <= 36 && !/\(\d+ rows?\b/.test(listLine.line ?? "")) {
+      process.stdout.write(`info  the list's line has no row count (API ${sdk}'s ListView reports none): ${listLine.line}\n`);
+    } else {
+      step("the list's line counts all 200 rows, not only those on screen", /\(200 rows\b/.test(listLine.line ?? ""), listLine.error ?? listLine.line);
+    }
 
     const shot = await run(`
 const img = await fx.getScreenshot({ format: "png" });
@@ -402,9 +436,18 @@ JSON.stringify({ code });`);
       const after = await watch();
       step("the phone's screen kept focus", after.focus === before.focus, `top focused display ${before.focus} -> ${after.focus}`);
       // An emulator's screen holds still; a phone's can change under the user.
+      if (emulator && after.hash !== before.hash && before.raw && after.raw) {
+        dump("display0-before.raw", before.raw);
+        dump("display0-after.raw", after.raw);
+      }
       if (emulator) step("the phone's screen did not change", after.hash != null && after.hash === before.hash, `display 0 changed ${changedBox(before, after)}`);
       else process.stdout.write(`info  the phone's screen ${after.hash === before.hash ? "did not change" : "changed (the user, a notification, or nostrings)"}\n`);
     }
+
+    // The checks below use the phone's own screen. Leave the About page for
+    // the home screen: Settings is ask-first, and a phone-screen action that
+    // finds its window under the point asks for approval.
+    if (emulator) await adb(["-s", transport, "shell", "input", "keyevent", "KEYCODE_HOME"]).catch(() => {});
 
     await mcp.request("tools/call", { name: "js_reset", arguments: {} });
     const after = await mcp.js("typeof fx");
@@ -724,6 +767,21 @@ JSON.stringify({ t0, t1: Date.now(), taps: await label("taps"), echo: await labe
   return passed;
 }
 
+// Names a throwaway secret for the fixture in the user's config; returns a
+// function that puts the file back as it was.
+async function addSmokeSecret(bundleId) {
+  const { paths } = await import("./config.mjs");
+  const before = fs.existsSync(paths.config) ? fs.readFileSync(paths.config, "utf8") : null;
+  const config = before ? JSON.parse(before) : {};
+  config.secrets = { ...(config.secrets ?? {}), nostringsSmoke: { env: "NOSTRINGS_SMOKE_SECRET", apps: [bundleId] } };
+  fs.mkdirSync(paths.home, { recursive: true, mode: 0o700 });
+  fs.writeFileSync(paths.config, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
+  return () => {
+    if (before == null) fs.rmSync(paths.config, { force: true });
+    else fs.writeFileSync(paths.config, before, { mode: 0o600 });
+  };
+}
+
 // `nostrings smoke --macos`: every capability row the fixture app
 // (native/macos/fixture) can show, through the MCP server. The fixture logs
 // what reached it, so each check reads that log, not a model. Background
@@ -748,6 +806,10 @@ export async function runMacSmoke({ keep = false, foreground = true } = {}) {
   const fixturePid = (await raw.request("resolveApp", { query: fixture.FIXTURE_BUNDLE_ID })).pid;
   await raw.request("pasteStash", { pid: fixturePid, op: "stash", text: "" }).catch(() => {});
   const frontBefore = frontmostApp();
+  // typeSecret checks: a throwaway secret, set in the MCP server's
+  // environment and, for those checks only, named in the user's config.
+  const smokeSecret = `ns-smoke-${Math.random().toString(36).slice(2, 10)}`;
+  process.env.NOSTRINGS_SMOKE_SECRET = smokeSecret;
   const mcp = client();
   const since = () => fixture.readFixtureLog().length;
   const events = (from, name) => fixture.readFixtureLog().slice(from).filter((e) => e.event === name);
@@ -775,11 +837,31 @@ export async function runMacSmoke({ keep = false, foreground = true } = {}) {
     await check("pop-up: open and pick in one step", `await fx.select({id: "color"}, "Purple")`, "popup", (e) => e.item === "Purple");
     await check("context menu pick", `await fx.contextMenu({id: "contextTarget"}, "Rename Item")`, "menu", (e) => e.item === "Rename Item");
     await check("checkbox through accessibility", `await fx.click((await fx.find({role: "checkbox", label: "Subscribe"})).index)`, "checkbox");
+    // The effect check: a click that changes the window says nothing; a
+    // click on a plain label (nothing handles it) prints the notice.
+    const effect = await run(`await fx.getAXState({emit: false}); await fx.click((await fx.find({role: "checkbox", label: "Subscribe"})).index); const toggled = fx.lastEffect; await fx.click((await fx.find({role: "text", text: "Color:"})).index); JSON.stringify({toggled, label: fx.lastEffect})`);
+    step("effect check: a checkbox click is \"changed\", a click on a label prints the no-change notice", !effect.isError && /"toggled":"changed"/.test(effect.text) && /"label":"none"/.test(effect.text) && (effect.text.match(/\(no visible change/g) ?? []).length === 1, effect.text.slice(0, 400));
     await check("type any characters (accents, emoji, CJK)", `await fx.click((await fx.find({id: "name"})).index); await fx.pressKey("super+a BackSpace"); await fx.typeText("Zoë 🎉 東京")`, "text", (e) => e.value === "Zoë 🎉 東京");
     await check("paste long text, clipboard put back", `await fx.click((await fx.find({id: "notes"})).index); await fx.paste("${"lorem ipsum ".repeat(20).trim()} ✓")`, "notes", (e) => e.value.endsWith("✓"));
     await check("typeText {exact: true} inserts through accessibility", `await fx.click((await fx.find({id: "notes"})).index); await fx.pressKey("super+a BackSpace"); await fx.typeText("nostrings exact 0123", {exact: true}); if (!/^ax-insert/.test(fx.lastRoute)) throw new Error("route " + fx.lastRoute)`, "notes", (e) => e.value === "nostrings exact 0123");
     const noField = await run(`let code = "no error"; try { await fx.click((await fx.find({id: "canvas"})).index); await fx.typeText("x", {exact: true}); } catch (e) { code = e.code; } code`);
     step("typeText {exact: true} without a text field fails (exact_unavailable)", /exact_unavailable/.test(noField.text), noField.text);
+    const restoreConfig = await addSmokeSecret(fixture.FIXTURE_BUNDLE_ID);
+    try {
+      const typed = await check("typeSecret: types into the password field", `await fx.click((await fx.find({id: "password"})).index); await fx.pressKey("super+a BackSpace"); await fx.typeSecret("nostringsSmoke"); console.log(fx.lastRoute)`, "text", (e) => e.field === "password" && e.value === `(${smokeSecret.length} chars)`);
+      const from = since();
+      const plain = await run(`let code = "no error"; try { await fx.click((await fx.find({id: "name"})).index); await fx.typeSecret("nostringsSmoke"); } catch (e) { code = e.code; } code`);
+      await new Promise((res) => setTimeout(res, 300));
+      const intoName = events(from, "text").filter((e) => e.field === "name");
+      step("typeSecret: a plain text field is refused (not_secure_field) and gets nothing", /not_secure_field/.test(plain.text) && intoName.length === 0, `${plain.text} ${JSON.stringify(intoName)}`);
+      const read = await run(`await fx.getAXState(); await fx.text((await fx.find({id: "password"})).index)`);
+      const { paths } = await import("./config.mjs");
+      const log = fs.existsSync(paths.log) ? fs.readFileSync(paths.log, "utf8").split("\n").slice(-200).join("\n") : "";
+      const seen = [typed.text, plain.text, read.text, log].filter((t) => t.includes(smokeSecret)).length;
+      step("typeSecret: the value is in no result, read or action log line", seen === 0, `found in ${seen} places`);
+    } finally {
+      restoreConfig();
+    }
     await check("type into web content", `await fx.click((await fx.find({role: "text field", text: "Web field"})).index); await fx.typeText("web ok")`, "web", (e) => e.what === "input:web ok");
     await check("click web content", `await fx.click((await fx.find({role: "button", label: "Web button"})).index)`, "web", (e) => e.what === "button");
     const canvas = `(await fx.find({id: "canvas"})).index`;
@@ -841,10 +923,11 @@ export async function runMacSmoke({ keep = false, foreground = true } = {}) {
       const longest = Math.max(0, ...awayMs);
       const told = await run(`await fx.getAXState()`);
       const noticed = /\(focus: .*gave focus back/.test(told.text);
+      const focusLine = told.text.match(/\(focus: [^\n]*/)?.[0] ?? "no focus notice";
       step(
         "new and secondary window in the background: the user's app stays frontmost (any switch undone within 300 ms)",
         !opened.isError && tried && seen.length > 0 && longest <= 300 && seen.at(-1).app === seen[0].app && noticed,
-        `${opened.isError ? opened.text : `route ${opened.text.trim()}`}; fixture activated itself: ${tried}; frontmost: ${seen.map((s) => `${s.ms} ms ${s.app}`).join(", ") || "not sampled"}; notice on next read: ${noticed}`,
+        `${opened.isError ? opened.text : `route ${opened.text.trim()}`}; fixture activated itself: ${tried}; frontmost: ${seen.map((s) => `${s.ms} ms ${s.app}`).join(", ") || "not sampled"}; next read: ${focusLine}`,
       );
       await run(`for (let i = 0; i < 4; i++) { const w = (await fx.windows()).find((x) => /Fixture Window|Fixture Secondary/.test(x.title)); if (!w) break; await fx.window(w.index).close(); }`);
     }
@@ -859,9 +942,22 @@ export async function runMacSmoke({ keep = false, foreground = true } = {}) {
     await check("SwiftUI slider", `await fx.performSecondaryAction((await sf({role: "slider"})).index, "Increment")`, "swiftui.slider", (e) => e.value === 4);
     await check("SwiftUI stepper", `await fx.performSecondaryAction((await sf({role: "stepper"})).index, "Increment")`, "swiftui.stepper", (e) => e.value === 2);
     await check("SwiftUI menu", `await fx.select((await sf({role: "menu button", label: "More Actions"})).index, "Archive")`, "swiftui.menu", (e) => e.item === "Archive");
+    await check("SwiftUI custom action: listed and run by name", `const rows = (await fx.nodes(SW)).filter((n) => n.actions.includes("Archive")); if (rows.length !== 3) throw new Error("expected Archive on 3 rows, got " + rows.length); await fx.performSecondaryAction(rows[2].index, "Archive")`, "swiftui.rowaction", (e) => e.item === "Cherry");
+    {
+      const line = await run(`(await fx.getAXState({window: SW.window, full: true, disableDiffing: true, emit: false})).split("\\n").find((l) => /^\\s*\\d+ (table|outline)\\b/.test(l))?.trim() ?? "no table line"`);
+      step("SwiftUI list: its table line shows 3 rows", !line.isError && /\(3 rows\b/.test(line.text), line.text);
+    }
     await check("SwiftUI list row", `await fx.click((await sf({role: "text", value: "Banana"})).index)`, "swiftui.list", (e) => e.item === "Banana");
     await check("SwiftUI button", `await fx.click((await sf({role: "button", label: "Place Order"})).index)`, "swiftui.button", (e) => e.flavor === "Caramel" && e.name === "Zoë");
     await run(`await fx.window(SW.window).close()`);
+    // A busy app (main thread blocked for 10 s) is reported as not responding,
+    // quickly, and not as a window on another Space (ns-twb).
+    await check("hang the app for 10 s (menu)", `await fx.menu("Fixture > Hang for 10 Seconds")`, "hang");
+    const hung = await run(`await sleep(800); const t = Date.now(); let code = "read"; try { await fx.getAXState({emit: false}); } catch (e) { code = e.code; } code + " " + (Date.now() - t) + " ms"`);
+    const hungMs = Number(/(\d+) ms/.exec(hung.text)?.[1] ?? Infinity);
+    step("a hung app says so (not_responding), within 4 s", /not_responding/.test(hung.text) && hungMs < 4000, hung.text);
+    const recovered = await run(`await sleep(10000); (await fx.getAXState({emit: false})).length > 0`);
+    step("reads work again once the app answers", !recovered.isError && /true/.test(recovered.text), recovered.text);
     const frontAfter = frontmostApp();
     if (frontBefore) step("everything above stayed in the background", frontBefore === frontAfter, `${frontBefore} -> ${frontAfter}`);
 
@@ -879,6 +975,14 @@ export async function runMacSmoke({ keep = false, foreground = true } = {}) {
     fs.writeFileSync(file, "nostrings smoke\n");
     await check("drop a file on the app (foreground)", `await fx.dropFiles((await fx.find({id: "dropTarget"})).index, ${JSON.stringify([file])})`, "drop", (e) => e.files === "pick-me.txt");
     await check("hover (foreground)", `await fx.hover([20, 20]); await fx.hover(${canvas})`, "canvas.enter");
+    {
+      // With no panel up, choosePath must refuse before any key: these are
+      // foreground keys that would land in the Fixture (or the user's app).
+      const from = since();
+      const r = await run(`let code = "no error"; try { await fx.choosePath("/tmp/x.txt"); } catch (e) { code = e.code; } code`);
+      const typed = fixture.readFixtureLog().slice(from).filter((e) => /^(text|notes|canvas\.key|web|menu)$/.test(e.event));
+      step("choosePath with no panel throws and types nothing", /no_file_panel/.test(r.text) && typed.length === 0, `${r.text.slice(0, 200)} ${JSON.stringify(typed.slice(0, 3))}`);
+    }
     await check("open panel: choose a file (foreground)", `await fx.menu("File > Open…"); await sleep(1200); await fx.choosePath(${JSON.stringify(file)})`, "open", (e) => e.ok && e.path.endsWith("pick-me.txt"));
     await check("save panel: name and folder (foreground)", `await fx.menu("File > Save…"); await sleep(1200); await fx.choosePath(${JSON.stringify(path.join(dir, "named.txt"))})`, "save", (e) => e.ok && e.path.endsWith("named.txt"));
     await check("full screen", `await fx.window().fullScreen(true); await sleep(2500)`, "window.fullscreen", (e) => e.on === true);

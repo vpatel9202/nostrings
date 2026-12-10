@@ -14,8 +14,10 @@ await calc.getAXState();                       // text accessibility tree; later
 
 Reads: getAXState({disableDiffing, frames, menus, window}) returns "<index> <role> \\"label\\" value=..." lines. frames:true adds @x,y wxh in image pixels. Every read emits its output; pass {emit:false} to just get the value. app.find({role, label, id, text}) and app.nodes() return elements as data without printing; app.text(i) gives a field's full text; app.expect(query) checks a step and stops the call with the window shown if it fails; app.scrollTo(query) scrolls until an element shows.
 Token cost, cheapest first: find()/nodes()/text() (data, nothing printed) < getAXState() diff < app.ocr() (text with clickable @x,y frames, also diffed on repeat) < getScreenshot() (an image, by far the most expensive). When a read shows only one or two elements (remote desktops, virtual machines, canvases, games), the screen is drawn, not described: use app.ocr(), not screenshots. Take a screenshot only to judge layout or visuals that text cannot convey. To collect text from a long list, loop scroll + ocr({emit:false}) inside one call and return only the text you need.
-Actions: click(target, {button, count, modifiers}), doubleClick, rightClick, scroll(target, dy), drag(from, to), setValue(index, v), focus(index), selectText(index, {start, length}), performSecondaryAction(index, "Show Menu"), listActions(index), activate(), windows(), frame(index), center(index).
+Actions: click(target, {button, count, modifiers}), doubleClick, rightClick, scroll(target, dy), drag(from, to), setValue(index, v), focus(index), selectText(index, {start, length}), performSecondaryAction(index, name) runs any action a read lists after "actions:", including app-defined ones such as "Archive" that are otherwise behind a swipe or hover button, listActions(index), activate(), windows(), frame(index), center(index). After a click, typeText or setValue, a line "(no visible change: ...)" means the window reads as before: the input may not have landed, so check before moving on. A coded error ends with "[code] retry: safe | check_first | fix_first | no" and a hint; check_first means the action may have happened, so read before repeating it.
+Menus (macOS): select(target, item) opens a pop-up or menu button and picks item in one step, contextMenu(target, item) does the same for a right-click menu, menu("File > Save") presses a menu bar item. item may be a submenu path ["Sort By", "Name"]. Use these instead of clicking the pop-up and then the item: an open menu takes the user's keystrokes.
 A target is an element index from the tree, or [x, y] pixels in the window image (same space as the screenshot and frames). Prefer indices; when the tree has nothing useful, click the [x, y] center of an ocr() frame. Input stays in the background (focus and the user's cursor don't move); if an action fails, retry it once with {window: <title>} before passing {foreground: true}, and only for the step that needs it.
+Passwords and tokens: click the password field, then app.typeSecret(name) with a name the user set under "secrets" in ~/.nostrings/config.json; the value never reaches you. Never ask the user to paste a password.
 ui.listApps() lists running apps. console.log adds text to the result. help() or help("click") prints the full API. If a result says "Stopped:" the user took over (switched apps or pressed Escape): stop and ask before continuing.`;
 
 const TOOLS = [
@@ -57,7 +59,12 @@ export function serveMcp({ input = process.stdin, output = process.stdout } = {}
     if (typeof args?.code !== "string" || !args.code.trim()) {
       return { content: [{ type: "text", text: "js needs non-empty code" }], isError: true };
     }
-    let timeoutMs = loadConfig().timeoutMs;
+    let timeoutMs;
+    try {
+      timeoutMs = loadConfig().timeoutMs;
+    } catch (error) {
+      return { content: [{ type: "text", text: error.message }], isError: true };
+    }
     if (args.timeout_ms !== undefined && args.timeout_ms !== null) {
       try {
         timeoutMs = parseTimeoutMs(args.timeout_ms);

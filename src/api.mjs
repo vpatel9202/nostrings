@@ -3,10 +3,12 @@
 // Every action goes through ctx, which owns output, the abort flag, and the
 // audit log. Reads (getAXState, getScreenshot) emit into the result by
 // default; pass {emit: false} to only get the return value.
-import { diffTrees, formatTree, nodeRecord, outlineTree } from "./axformat.mjs";
+import { actionName, diffTrees, formatTree, nodeRecord, outlineTree } from "./axformat.mjs";
 import { center, toImage, toScreen, viewFor } from "./geometry.mjs";
 import { createHash } from "node:crypto";
 import { parseKeys } from "./keys.mjs";
+import { closest } from "./suggest.mjs";
+import { withRetry } from "./errors.mjs";
 
 // Roles where pressing through accessibility is the same as a click and
 // works without bringing the app to the front.
@@ -44,6 +46,14 @@ function describeTarget(target) {
 
 // A window an agent means to work in: capturable and bigger than a tooltip,
 // a popover, or Finder's rename field editor.
+// A busy or hung app: Accessibility timed out (kAXErrorCannotComplete).
+export function notResponding(name) {
+  const error = new Error(`${name} isn't responding to Accessibility (busy or hung), so it can't be read or driven right now. Wait and try again; if it stays stuck, the app may need to be quit (app.quit()) and reopened.`);
+  error.code = "not_responding";
+  withRetry(error);
+  return error;
+}
+
 function isNormalWindow(w) {
   return w.windowId != null && !w.minimized && w.frame[2] >= 160 && w.frame[3] >= 100;
 }
@@ -76,6 +86,36 @@ export function pickWindow(windows, last) {
 
 function hashImage(data) {
   return createHash("sha1").update(data).digest("hex");
+}
+
+// Backend requests that only read. Any other request may change the app, so
+// it drops the fingerprint the next action's effect check compares against.
+const READ_METHODS = new Set(["windows", "otherSpaceWindows", "axTree", "actionNames", "hitTest", "elementFrame", "screenshot", "screenCapture", "ocr", "waitQuiet", "waitEvent", "isActive", "menus"]);
+
+// Roles where a click only places the caret or takes focus, which a read
+// does not show: the effect check says nothing about clicks on them.
+const TEXT_INPUT_ROLES = new Set(["AXTextField", "AXTextArea", "AXComboBox", "AXSecureTextField", "AXSearchField", "AXWebArea", "AXMenuBarItem"]);
+// (A menu bar item opens a menu outside the window, which the check's read
+// leaves out, so it is skipped with the text inputs.)
+
+// A baseline older than this is not compared: the app or the user may have
+// changed the window and changed it back since.
+const EFFECT_BASELINE_MS = 60_000;
+
+// What the effect check compares before and after an action: the app's
+// windows (ids and titles) and the target window's tree as a read prints it,
+// hashed. `small` marks a drawn screen (two elements or fewer) and
+// `truncated` a tree cut at maxNodes, where the tree can't show every
+// change; `secure` a focused password field, whose value a read may not
+// show; `cut` the indices whose text was cut at maxText ("…"), where typing
+// at the end changes nothing a read shows; `indices` what the tree holds.
+export function effectFingerprint(windows, tree, key) {
+  const sig = (windows ?? []).map((w) => `${w.windowId ?? w.index}:${w.title ?? ""}`).join("|");
+  const fp = createHash("sha1").update(`${sig}\n${tree.window?.title ?? ""}\n${formatTree(tree.nodes).join("\n")}`).digest("hex");
+  const secure = tree.nodes.some((n) => n.focused && (n.role === "AXSecureTextField" || n.subrole === "AXSecureTextField"));
+  const cut = new Set(tree.nodes.filter((n) => typeof n.value === "string" && n.value.endsWith("…")).map((n) => n.i));
+  const focusedCut = tree.nodes.some((n) => n.focused && cut.has(n.i));
+  return { key, fp, at: Date.now(), small: tree.nodes.length <= 2, truncated: tree.truncated === true, secure, cut, focusedCut, indices: new Set(tree.nodes.map((n) => n.i)), title: tree.window?.title ?? "" };
 }
 
 // A repeat OCR of the same window prints only text that is new, and how much
@@ -157,6 +197,37 @@ export function findWindow(windows, window) {
   throw new TypeError("window must be an index, a title, a RegExp, or {id}");
 }
 
+// choosePath waits, in ms. Exported so unit tests can shorten them.
+export const choosePathTiming = { settle: 300, poll: 150, goToOpen: 3000, suggestions: 1300, goToClose: 3000, navigate: 1000, panelClose: 3000 };
+
+// Roles that list files: a file panel has one (list, columns, icons, the
+// sidebar). Alerts and custom sheets have none.
+const FILE_LIST_ROLES = new Set(["outline", "browser", "table", "list", "collection"]);
+// "Save As:" (and "Name:" on older macOS); anchored so "Username" is not one.
+const isNameField = (n) => n.role === "text field" && [n.label, n.desc].some((t) => /^\s*(save as|name)\s*:?\s*$/i.test(t ?? ""));
+
+// The open or save panel showing in a read (`nodes()` records), as
+// {panel, inside}, or null. A panel is a sheet, or a window that is not a
+// standard document window (`rootIsPanel`: an app-modal panel), that holds
+// a file list or a Save As field.
+export function filePanel(nodes, { rootIsPanel = false } = {}) {
+  for (let i = 0; i < nodes.length; i++) {
+    const n = nodes[i];
+    if (n.role !== "sheet" && !(n.depth === 0 && (rootIsPanel || n.role === "dialog"))) continue;
+    const inside = [n];
+    for (let j = i + 1; j < nodes.length && nodes[j].depth > n.depth; j++) inside.push(nodes[j]);
+    if (inside.some((m) => FILE_LIST_ROLES.has(m.role) || isNameField(m))) return { panel: n, inside };
+  }
+  return null;
+}
+
+// Sheets and editable fields inside the panel: Cmd+Shift+G adds one (the
+// Go to Folder sheet and its path field) and Return takes it away. Fields
+// in the document behind the panel do not count.
+export function goToCount(panel) {
+  return (panel?.inside ?? []).filter((n) => n.role === "sheet" || n.role === "text field" || n.role === "combo box").length;
+}
+
 export class App {
   #ctx;
   #backend;
@@ -171,6 +242,10 @@ export class App {
   #opened = false; // Android: opened on its screen at least once this session
   #knownWindows = null; // macOS: window ids at the last read, for open/close notices
   #notice = "";
+  #windowList = null; // the windows the last view refresh saw
+  // Fingerprint of the window at the last plain read or effect check; null
+  // once anything may have changed the app (see READ_METHODS).
+  #seen = null;
 
   // `backend` is the host's (ctx.backend) or a device's; `pid` is whatever
   // handle that backend gave the app (a number on macOS, a package on Android).
@@ -185,6 +260,9 @@ export class App {
     this.foreground = false;
     // How the last input reached the app: accessibility, background, or foreground.
     this.lastRoute = null;
+    // Whether the last click, typeText or setValue changed what a read shows:
+    // "changed", "none", or null when it was not checked (see #checkEffect).
+    this.lastEffect = null;
   }
 
   toString() {
@@ -212,12 +290,16 @@ export class App {
   async #call(method, params = {}) {
     this.#ctx.checkAbort();
     const screen = this.platform === "android" ? { screen: this.screen } : {};
+    if (!READ_METHODS.has(method)) this.#seen = null;
     try {
       const result = await this.#backend.request(method, { pid: this.pid, ...screen, ...params });
       if (method === "activate") this.#opened = true;
       if (result?.lateFocusRestored) this.#noteLateFocus(result.lateFocusRestored);
       return result;
     } catch (error) {
+      // A busy or hung app: say so by name, so it is not mistaken for a
+      // windowless app or one on another Space (ns-twb).
+      if (error.code === "not_responding") throw notResponding(this.name);
       // A hidden screen is the agent's own: the first read or action of a
       // handle opens the app there, rather than failing with not_visible.
       // An app that closed after that still fails, so the change is noticed.
@@ -233,9 +315,15 @@ export class App {
   // writes no action-log line: the broker logs each backend request once,
   // with the route the backend reported (see Broker#hostCall), so the log
   // has one writer and one source for the route.
-  async #act(action, detail, fn) {
+  // `check` (click, typeText, setValue) asks for the effect check: if the
+  // window looks the same afterwards as at the last read, one line says so.
+  // fn may set check.skip when the action has no effect a read would show.
+  async #act(action, detail, fn, check = null) {
     this.#ctx.checkAbort();
     this.lastRoute = null;
+    this.lastEffect = null;
+    const before = this.#seen;
+    this.#seen = null;
     const result = await fn();
     await this.#ctx.settle();
     // Android UI animates most changes; a read right after an action would
@@ -246,7 +334,53 @@ export class App {
       if (fixed != null) await new Promise((r) => setTimeout(r, fixed));
       else await this.#call("waitQuiet", { quiet: 150, max: 1500 }).catch(() => new Promise((r) => setTimeout(r, 300)));
     }
+    if (check && before) await this.#checkEffect(action, detail, before, check);
     return result;
+  }
+
+  // Compares the window after an action with the last read, without
+  // printing anything. It runs only when a read (or an earlier check) since
+  // the last other action left a fingerprint, so a script that never reads
+  // pays nothing. An unchanged window is looked at once more after 300 ms,
+  // for apps that update late, before the notice is printed.
+  async #checkEffect(action, detail, before, check) {
+    if (this.#ctx.config.effectCheck === false || check.skip || before.small || before.truncated) return;
+    if (Date.now() - before.at > EFFECT_BASELINE_MS) return;
+    // An element the baseline doesn't hold (another window, the menu bar)
+    // can change without this window changing.
+    if (check.index != null && !before.indices.has(check.index)) return;
+    if (action === "typeText" && (before.secure || before.focusedCut)) return;
+    if (action === "setValue" && before.cut.has(check.index)) return;
+    let after;
+    for (const wait of [0, 300]) {
+      if (wait) await new Promise((r) => setTimeout(r, wait));
+      try {
+        after = await this.#effectState(check.window);
+      } catch (error) {
+        if (error?.name === "Stopped" || error?.code === "stopped") throw error;
+        return; // the app closed or stopped answering: nothing to compare
+      }
+      if (after.truncated) return;
+      if (after.key !== before.key || after.fp !== before.fp) {
+        this.lastEffect = "changed";
+        this.#seen = after;
+        return;
+      }
+    }
+    this.#seen = after;
+    this.lastEffect = "none";
+    this.#ctx.log?.({ app: this.bundleId ?? this.name, action: "noEffect", of: action, ...(detail.target ? { target: detail.target } : {}) });
+    const what = detail.target ? `${action} ${detail.target}` : action;
+    this.#ctx.out.text(`(no visible change: ${this.name}'s window "${after.title}" reads the same after ${what} as before it. The input may have been dropped, or it changed something a read doesn't show; check with a read or app.expect() before assuming it worked.)`);
+  }
+
+  // The fingerprint the effect check compares: the same window and limits as
+  // a plain getAXState().
+  async #effectState(window) {
+    const view = await this.#refreshView(window);
+    const ax = this.#ctx.config.ax;
+    const tree = await this.#call("axTree", { window: view.window, maxNodes: ax.maxNodes, maxDepth: ax.maxDepth, maxText: ax.maxTextLength, menus: false, keyboard: false });
+    return effectFingerprint(this.#windowList, tree, tree.window?.windowId ?? view.windowId ?? `#${view.window}`);
   }
 
   // macOS: {guard: true} asks the helper to keep the user's frontmost app in
@@ -272,6 +406,71 @@ export class App {
       : `\n(focus: ${this.name} became frontmost ${late.afterMs} ms after an earlier background action and was left there (${late.reason ?? "the user switched to it"}))`;
   }
 
+  // The app's web pages through a DevTools port the user opened (Chromium
+  // and Electron apps on macOS; see docs/api.md "Web pages through DevTools").
+  // Read only. Each read takes {target, emit}; query and the others also
+  // {max, maxText}.
+  get dom() {
+    const app = this;
+    const ctx = this.#ctx;
+    const run = async (op, selector, options = {}) => {
+      if (app.platform !== "macos") throw new Error("app.dom is for macOS apps (Chromium and Electron)");
+      if (!ctx.dom) throw new Error("app.dom needs a nostrings session (MCP or CLI)");
+      if (selector != null && typeof selector !== "string") throw new TypeError("app.dom: the selector must be a CSS selector string");
+      ctx.checkAbort();
+      let hint;
+      if (options.target == null && op !== "targets") {
+        try {
+          hint = (await app.#call("windows")).find((w) => w.focused || w.main)?.title ?? undefined;
+        } catch {}
+      }
+      const params = { pid: app.pid, op, ...(selector != null ? { selector } : {}), ...(options.target != null ? { target: String(options.target) } : {}), ...(hint ? { hint } : {}) };
+      if (options.max != null) params.max = options.max;
+      if (options.maxText != null) params.maxText = options.maxText;
+      return ctx.dom(params);
+    };
+    const emit = (options, text) => {
+      if (options.emit !== false) ctx.out.text(text);
+    };
+    const head = (r) => `${app.name} — page ${JSON.stringify(r.title ?? r.target?.title ?? "")} ${r.url ?? r.target?.url ?? ""}`;
+    return {
+      // [{id, type, title, url}]: the pages (windows, tabs, webviews) it can read.
+      async targets(options = {}) {
+        const { targets } = await run("targets", null, options);
+        emit(options, `${app.name} — web pages through DevTools:\n${targets.map((t) => `${t.id} [${t.type}] ${JSON.stringify(t.title)} ${t.url}`).join("\n") || "(none)"}`);
+        return targets;
+      },
+      // Elements matching a CSS selector: [{tag, id, classes, role, aria-label,
+      // text, value, visible, rect: [x, y, w, h] in page CSS pixels, ...}].
+      async query(selector, options = {}) {
+        if (typeof selector !== "string" || !selector) throw new TypeError("app.dom.query expects a CSS selector");
+        const r = await run("query", selector, options);
+        const lines = r.items.map((e, i) => {
+          const name = e["aria-label"] ?? e.title ?? e.placeholder ?? e.alt;
+          const bits = [`#${i} ${e.tag}${e.id ? `#${e.id}` : ""}`, e.role ? `role=${e.role}` : "", name ? JSON.stringify(name) : "", e.text ? JSON.stringify(e.text) : "", e.value != null ? `value=${JSON.stringify(e.value)}` : "", e.href ? `href=${e.href}` : "", e.visible ? `@${e.rect.join(",")}` : "(hidden)"];
+          return bits.filter(Boolean).join(" ");
+        });
+        emit(options, `${head(r)}\n${JSON.stringify(selector)}: ${r.count} match${r.count === 1 ? "" : "es"}${r.count > r.items.length ? ` (first ${r.items.length} shown)` : ""}\n${lines.join("\n")}`);
+        return Object.defineProperty(r.items, "count", { value: r.count, enumerable: false });
+      },
+      // The rendered text (innerText) of the page, or of each match.
+      async text(selector, options = {}) {
+        if (selector != null && typeof selector === "object") [selector, options] = [undefined, selector];
+        const r = await run("text", selector ?? null, options);
+        const text = r.items.join("\n\n");
+        emit(options, `${head(r)}\n${text}`);
+        return text;
+      },
+      // outerHTML of each match (of <body> with no selector).
+      async html(selector, options = {}) {
+        if (selector != null && typeof selector === "object") [selector, options] = [undefined, selector];
+        const r = await run("html", selector ?? null, options);
+        emit(options, `${head(r)}\n${r.items.join("\n")}`);
+        return r.items;
+      },
+    };
+  }
+
   async windows() {
     const list = await this.#call("windows");
     return list.map((w) => ({ ...w, view: viewFor(w, this.#ctx.config.screenshot) }));
@@ -281,6 +480,7 @@ export class App {
   // read when the window size has not changed, so earlier coordinates stay valid.
   async #refreshView(window) {
     const windows = await this.#call("windows");
+    this.#windowList = windows;
     if (windows.length === 0) {
       // Without Accessibility every app looks windowless; say which it is.
       const { accessibility } = await this.#backend.request("permissions", {});
@@ -292,6 +492,7 @@ export class App {
       if (away.length) {
         const error = new Error(`${this.name}'s window${away.length > 1 ? "s are" : " is"} on another Space (full screen or another desktop), where it can't be read. app.activate() switches there; app.window().restore() then leaves full screen.`);
         error.code = "other_space";
+        withRetry(error);
         throw error;
       }
       // A windowless app (the Dock, a menu bar app, an app whose last window
@@ -385,6 +586,10 @@ export class App {
     const base = fold(formatTree(outline.nodes));
     const lines = frames ? fold(formatTree(outline.nodes, { toImage: (f) => toImage(view, f) })) : base;
     const windowKey = tree.window.windowId ?? view.windowId ?? `#${view.window}`;
+    // A plain read is what the next action's effect check compares against.
+    if (!hasRoot && !menus && options.keyboard !== true && options.maxNodes == null && options.maxDepth == null) {
+      this.#seen = effectFingerprint(this.#windowList, tree, windowKey);
+    }
     const key = hasRoot ? `${windowKey}/root ${options.root}` : windowKey;
     const header = `${this.name} — window ${view.window} "${tree.window.title}"${hasRoot ? ` — under element ${options.root}` : ""} — image ${view.width}x${view.height}${view.note ?? ""}`;
     const last = disableDiffing ? undefined : this.#lastTrees.get(key);
@@ -396,7 +601,7 @@ export class App {
     } else {
       text = `${header}\n${lines.join("\n")}`;
     }
-    if (tree.truncated) text += `\n(truncated at ${tree.nodes.length} elements; pass {maxNodes} to see more)`;
+    if (tree.truncated) text += `\n(truncated at ${tree.nodes.length} elements; controls after a long list may be missing here. find(), expect() and nodes() read up to ${searchLimit(ax)}; pass {maxNodes} to print more)`;
     if (emit && this.#notice) {
       text += this.#notice;
       this.#notice = "";
@@ -423,6 +628,7 @@ export class App {
   async getScreenshot(options = {}) {
     const { window, emit = true } = options;
     const shot = this.#ctx.config.screenshot;
+    checkImageOptions(options);
     const view = await this.#refreshView(window);
     if (view.windowless) throw new Error(`${this.name} has no window to capture; ui.screenshot() captures the whole screen`);
     if (view.windowId == null) throw new Error(`Cannot find a capturable window id for ${this.name}`);
@@ -514,7 +720,13 @@ export class App {
   // [{index, role, label, value, id, placeholder, focused, ..., actions,
   // frame: [x, y, w, h] in image pixels}]. `maxText` (default 10000) bounds
   // each text; reads cut text much shorter.
+  // Data reads are not printed, so they are bounded by ax.searchMaxNodes
+  // (default 10000), not by the much smaller ax.maxNodes that bounds a print.
   async nodes(options = {}) {
+    return (await this.#records({ ...options, maxNodes: options.maxNodes ?? searchLimit(this.#ctx.config.ax) })).nodes;
+  }
+
+  async #records(options) {
     const ax = this.#ctx.config.ax;
     const view = await this.#refreshView(options.window);
     const tree = await this.#call("axTree", {
@@ -525,7 +737,31 @@ export class App {
       menus: options.menus ?? false,
       keyboard: options.keyboard === true,
     });
-    return tree.nodes.map((node) => nodeRecord(node, { toImage: (f) => toImage(view, f) }));
+    return { nodes: tree.nodes.map((node) => nodeRecord(node, { toImage: (f) => toImage(view, f) })), truncated: Boolean(tree.truncated) };
+  }
+
+  // The tree as records plus the first match. A big tree is read in DFS order
+  // and cut at ax.maxNodes, which can drop on-screen controls that come after
+  // a long list; so a miss in a cut tree reads again up to ax.searchMaxNodes.
+  // A match in the first read is the first match in the full tree too.
+  // A loop (expect, scrollTo) passes one `state` to every call: once a window
+  // has read as cut, later calls go straight to the deep read instead of
+  // paying for both each time. {deep: false} never reads past ax.maxNodes.
+  async #lookup(match, options = {}, state = {}) {
+    if (options.maxNodes != null) {
+      const { nodes } = await this.#records(options);
+      return { nodes, hit: nodes.find(match) };
+    }
+    const ax = this.#ctx.config.ax;
+    const limit = searchLimit(ax);
+    let read = await this.#records({ ...options, maxNodes: state.cut ? limit : ax.maxNodes });
+    let hit = read.nodes.find(match);
+    if (!hit && read.truncated && !state.cut && state.deep !== false && limit > ax.maxNodes) {
+      state.cut = true;
+      read = await this.#records({ ...options, maxNodes: limit });
+      hit = read.nodes.find(match);
+    }
+    return { nodes: read.nodes, hit };
   }
 
   // The first element matching `query`, or null; `{all: true}` returns every
@@ -534,8 +770,8 @@ export class App {
   // RegExp, and any flag (focused, selected, disabled, settable) as a boolean.
   // A string query matches `text`. Prints nothing.
   async find(query, options = {}) {
-    const all = (await this.nodes(options)).filter(matcher(query));
-    return options.all ? all : (all[0] ?? null);
+    if (options.all) return (await this.nodes(options)).filter(matcher(query));
+    return (await this.#lookup(matcher(query), options)).hit ?? null;
   }
 
   // A check inside a script: waits up to `timeout` ms (default 3000) for an
@@ -547,8 +783,9 @@ export class App {
     const { timeout = 3000, gone = false, message, window } = options;
     const match = matcher(query);
     const started = Date.now();
+    const state = {};
     while (true) {
-      const hit = (await this.nodes({ window })).find(match);
+      const { hit } = await this.#lookup(match, { window }, state);
       if (gone ? !hit : hit) return gone ? true : hit;
       const left = timeout - (Date.now() - started);
       if (left <= 0) break;
@@ -570,9 +807,9 @@ export class App {
     const match = matcher(query);
     const visible = (n) => n.frame && n.frame[3] > 0 && n.frame[1] >= 0 && n.frame[1] + n.frame[3] <= this.#view.height && n.frame[0] >= 0 && n.frame[0] < this.#view.width;
     let last = null;
+    const state = {};
     for (let step = 0; step <= max; step++) {
-      const all = await this.nodes({ window });
-      const hit = all.find(match);
+      const { nodes: all, hit } = await this.#lookup(match, { window }, state);
       if (hit && visible(hit)) return hit;
       const area = (n) => (n.frame ? n.frame[2] * n.frame[3] : 0);
       const box = container != null ? all.find((n) => n.index === container) : all.filter((n) => /^(list|scroll area|table|outline|web area)$/.test(n.role)).sort((a, b) => area(b) - area(a))[0];
@@ -599,7 +836,7 @@ export class App {
   // The full text of element `index` (its value, else its label): reads cut
   // long text short.
   async text(index, options = {}) {
-    const node = (await this.nodes({ ...options, maxText: options.maxText ?? 100_000 })).find((n) => n.index === index);
+    const { hit: node } = await this.#lookup((n) => n.index === index, { ...options, maxText: options.maxText ?? 100_000 });
     if (!node) throw new RangeError(`No element ${index} in ${this.name}'s window; read again`);
     return node.value ?? node.label ?? "";
   }
@@ -752,12 +989,15 @@ export class App {
     const { button = "left", count = 1, modifiers = [] } = options;
     const modList = [].concat(modifiers);
     const mods = modList.length ? parseKeys(`${modList.join("+")}+a`)[0].mods : [];
+    // Double clicks select text, which a read doesn't show: not checked.
+    const check = count === 1 ? { window: options.window, index: Number.isInteger(target) ? target : null } : null;
     return this.#act("click", { target: describeTarget(target), button, count }, async () => {
       // A plain click on an index is pressed through accessibility, where
       // the element's place does not matter, so it skips the Android wait.
       const [x, y] = await this.#screenPoint(target, options.window, { settle: !(this.platform === "android" && Number.isInteger(target) && button === "left" && count === 1 && mods.length === 0) });
       const hit = await this.#call("hitTest", { x, y }).catch(() => null);
       const onMenu = hit?.role === "AXMenuItem";
+      if (check && TEXT_INPUT_ROLES.has(hit?.role)) check.skip = true;
       // A plain click on a pressable element: press it through accessibility,
       // which works in the background and cannot hit the wrong window. An open
       // menu is its own window that background pixel clicks never reach, so a
@@ -781,7 +1021,7 @@ export class App {
         await this.#deliver("click", { x, y, button, count, mods }, options);
       }
       if (onMenu) await this.#waitForMenuClose(x, y);
-    });
+    }, check);
   }
 
   // A menu pick lands as the menu closes. Until then the next click hits the
@@ -895,9 +1135,11 @@ export class App {
   // no such menu is open or one of its items already has focus.
   async #focusOpenMenu(options) {
     try {
-      const nodes = await this.nodes({ window: options.window });
-      const at = nodes.findIndex((n) => n.role === "menu");
-      if (at < 0) return;
+      // Runs before every background Escape, so it stays at one read of
+      // ax.maxNodes rather than paying for a deep read when no menu is open.
+      const { nodes, hit } = await this.#lookup((n) => n.role === "menu", { window: options.window }, { deep: false });
+      if (!hit) return;
+      const at = nodes.indexOf(hit);
       const items = [];
       for (const n of nodes.slice(at + 1)) {
         if (n.depth <= nodes[at].depth) break;
@@ -920,9 +1162,25 @@ export class App {
       return this.#act("typeText", { ...detail, exact: true }, async () => {
         await this.#deliver("insertText", { text }, options);
         this.lastRoute = `ax-insert (${this.lastRoute})`;
+      }, text ? { window: options.window } : null);
+    }
+    return this.#act("typeText", detail, () => this.#deliver("type", { text }, options), text ? { window: options.window } : null);
+  }
+
+  // Types a secret named in the config's `secrets` without it passing
+  // through this script: the runner sends the name, the broker reads the
+  // value (env or Keychain) and the backend types it only into a password
+  // field of an app listed for that secret. Replies have it scrubbed out.
+  async typeSecret(name, options = {}) {
+    if (typeof name !== "string" || !name) throw new TypeError("typeSecret expects a secret name (a key of \"secrets\" in the config)");
+    if (options.exact === true) {
+      if (this.platform !== "macos") throw new Error("typeSecret(name, {exact: true}) is for macOS apps; Android typing is already exact");
+      return this.#act("typeSecret", { secret: name, exact: true }, async () => {
+        await this.#deliver("insertText", { secret: name }, options);
+        this.lastRoute = `ax-insert (${this.lastRoute})`;
       });
     }
-    return this.#act("typeText", detail, () => this.#deliver("type", { text }, options));
+    return this.#act("typeSecret", { secret: name }, () => this.#deliver("type", { secret: name }, options));
   }
 
   async scroll(target, amount = 3, options = {}) {
@@ -1198,14 +1456,29 @@ export class App {
   // (Open or Save) unless {confirm: false}. In a save panel the last part of
   // the path is the file name. Panels run in a separate macOS process that
   // takes no background keys, so this brings the app forward.
+  // Every key here is foreground, so each step checks the tree before it
+  // types: no panel, no Go to Folder field, or a panel that stays open after
+  // confirming throws instead of typing into the app or reporting success.
   async choosePath(path, options = {}) {
     this.#requireMac("choosePath");
     const target = String(path);
     return this.#act("choosePath", { path: target }, async () => {
-      const nodes = await this.nodes();
-      const sheet = nodes.find((n) => n.role === "sheet") ?? nodes.find((n) => n.depth === 0);
-      const inSheet = nodes.filter((n) => n.index === sheet.index || (n.depth > sheet.depth && nodes.indexOf(n) > nodes.indexOf(sheet)));
-      const nameField = inSheet.find((n) => n.role === "text field" && /save as|name/i.test(`${n.label ?? ""} ${n.desc ?? ""}`));
+      const t = choosePathTiming;
+      // Reads the tree and finds the panel in it. An app-modal panel is its
+      // own window, read as the whole tree; a sheet sits in the document's.
+      const readPanel = async () => {
+        const nodes = await this.nodes();
+        const win = this.#view && (await this.#call("windows")).find((w) => w.index === this.#view.window);
+        return filePanel(nodes, { rootIsPanel: Boolean(win?.subrole) && win.subrole !== "AXStandardWindow" });
+      };
+      const found = await readPanel();
+      if (!found) {
+        const error = new Error(`app.choosePath(): no open or save panel is showing in ${this.name}. Open one first (for example app.menu("File > Open…") or "File > Save…"), then wait for it (await app.expect({role: "sheet"}) for a sheet; an app-modal panel is its own window: app.windows()). Nothing was typed.`);
+        error.code = "no_file_panel";
+        withRetry(error);
+        throw error;
+      }
+      const nameField = found.inside.find(isNameField);
       let go = target;
       if (nameField) {
         const slash = target.lastIndexOf("/");
@@ -1214,18 +1487,61 @@ export class App {
       }
       const fg = { ...options, foreground: true };
       const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      // Polls the panel (null once it is gone) until `done`. A read that
+      // fails while a window closes is tried again; one that keeps failing
+      // to the deadline is thrown, not taken as the panel closing.
+      const poll = async (done, ms) => {
+        const end = Date.now() + ms;
+        for (;;) {
+          this.#ctx.checkAbort?.();
+          let failed = null;
+          try {
+            if (done(await readPanel())) return true;
+          } catch (error) {
+            failed = error;
+          }
+          if (Date.now() >= end) {
+            if (failed) throw failed;
+            return false;
+          }
+          await wait(t.poll);
+        }
+      };
       await this.#activate();
-      await wait(300);
+      await wait(t.settle);
+      const before = goToCount(await readPanel());
       await this.#deliver("keys", { chords: parseKeys("super+shift+g") }, fg);
-      await wait(900);
+      // The Go to Folder field can take a few seconds to show; keys sent
+      // before it is up land in the panel's name field instead.
+      if (!(await poll((p) => goToCount(p) > before, t.goToOpen))) {
+        const error = new Error(`app.choosePath(): the Go to Folder field did not open within ${t.goToOpen / 1000} s of Cmd+Shift+G in ${this.name}'s panel, so no path was typed. Read the tree to see what the panel shows.`);
+        error.code = "go_to_folder_missing";
+        withRetry(error);
+        throw error;
+      }
       // The Go To field keeps the last path, selected; replace it.
       await this.#deliver("keys", { chords: parseKeys("super+a BackSpace") }, fg);
       await this.#deliver("type", { text: go }, fg);
       // Return picks the highlighted suggestion; let the list catch up.
-      await wait(1300);
+      await wait(t.suggestions);
       await this.#deliver("keys", { chords: parseKeys("Return") }, fg);
-      await wait(1000);
-      if (options.confirm !== false) await this.#deliver("keys", { chords: parseKeys("Return") }, fg);
+      if (!(await poll((p) => p && goToCount(p) <= before, t.goToClose))) {
+        const error = new Error(`app.choosePath(): the Go to Folder field is still open after Return, so the panel did not go to ${JSON.stringify(go)}. The folder may not exist. Press Escape to close the field.`);
+        error.code = "go_to_folder_failed";
+        withRetry(error);
+        throw error;
+      }
+      if (options.confirm === false) return;
+      // The panel goes to the folder and enables Open or Save a moment after
+      // the field closes; a Return before that does nothing.
+      await wait(t.navigate);
+      await this.#deliver("keys", { chords: parseKeys("Return") }, fg);
+      if (!(await poll((p) => !p, t.panelClose))) {
+        const error = new Error(`app.choosePath(): the panel is still open ${t.panelClose / 1000} s after confirming ${JSON.stringify(target)}. A replace prompt, an error, or a disabled Open or Save button may be showing: read the tree.`);
+        error.code = "file_panel_open";
+        withRetry(error);
+        throw error;
+      }
     });
   }
 
@@ -1234,7 +1550,7 @@ export class App {
   }
 
   async setValue(index, value) {
-    return this.#act("setValue", { target: `#${index}` }, async () => { this.#axRoute(await this.#call("setValue", { index, value, ...this.#guard() })); });
+    return this.#act("setValue", { target: `#${index}` }, async () => { this.#axRoute(await this.#call("setValue", { index, value, ...this.#guard() })); }, { index });
   }
 
   async focus(index) {
@@ -1252,11 +1568,14 @@ export class App {
     return actions;
   }
 
+  // Matches the raw name ("AXIncrement"), the read's name ("increment"), or a
+  // custom action's title ("Archive" for macOS's "Name:Archive\nTarget:...").
   async performSecondaryAction(index, action) {
     const actions = await this.listActions(index);
-    const wanted = String(action).toLowerCase().replace(/\s+/g, "");
-    const match = actions.find((a) => a.toLowerCase().replace(/^ax/, "").replace(/\s+/g, "") === wanted.replace(/^ax/, ""));
-    if (!match) throw new Error(`Element ${index} has no action "${action}". It has: ${actions.join(", ") || "none"}`);
+    const key = (s) => String(s).toLowerCase().replace(/\s+/g, "").replace(/^ax/, "");
+    const wanted = key(action);
+    const match = actions.find((a) => key(a) === wanted) ?? actions.find((a) => key(actionName(a)) === wanted);
+    if (!match) throw new Error(`Element ${index} has no action "${action}". It has: ${actions.map((a) => JSON.stringify(actionName(a))).join(", ") || "none"}`);
     return this.#act("performAction", { target: `#${index}`, action: match }, () =>
       this.#call("performAction", { index, action: match, ...this.#guard() }).then((r) => { this.#axRoute(r); }),
     );
@@ -1375,6 +1694,7 @@ function macSystem(ctx, gbRef) {
     async screenshot(options = {}) {
       mac();
       ctx.checkAbort();
+      checkImageOptions(options);
       const { view } = await displayView(options.display ?? 0);
       const shot = ctx.config.screenshot;
       const image = await backend.request("screenCapture", { display: options.display ?? 0, width: view.width, height: view.height, format: options.format ?? shot.format, quality: (options.quality ?? shot.quality) / 100 });
@@ -1556,17 +1876,53 @@ function macSystem(ctx, gbRef) {
   };
 }
 
+// The helper makes a JPEG only for "jpeg" and a PNG for anything else, so a
+// typo ("jpg") would quietly return a PNG.
+function checkImageOptions({ format, quality }) {
+  if (format != null && format !== "png" && format !== "jpeg") throw new Error(`Screenshot format is "png" or "jpeg", not ${JSON.stringify(format)}`);
+  if (quality != null && !(typeof quality === "number" && quality >= 0 && quality <= 100)) throw new Error(`Screenshot quality is a number from 0 to 100, not ${JSON.stringify(quality)}`);
+}
+
 function describeQuery(query) {
   const show = (v) => (Object.prototype.toString.call(v) === "[object RegExp]" ? String(v) : JSON.stringify(v));
   if (typeof query !== "object" || query === null || Object.prototype.toString.call(query) === "[object RegExp]") return show(query);
   return `{${Object.entries(query).map(([k, v]) => `${k}: ${show(v)}`).join(", ")}}`;
 }
 
+// The keys a find() query can hold. Any other key is an error, not ignored:
+// an ignored typo ({lable: "Save"}) would match the first element and let
+// expect() pass on the wrong one.
+const QUERY_KEYS = ["role", "label", "id", "value", "text", "focused", "selected", "disabled", "settable"];
+const QUERY_FLAGS = ["focused", "selected", "disabled", "settable"];
+const QUERY_ALIASES = { __proto__: null, name: "label", title: "label", type: "role", kind: "role", placeholder: "text", desc: "text", description: "text", enabled: "disabled" };
+const QUERY_OPTIONS = ["all", "window", "timeout", "gone", "message", "container", "dy", "max"];
+
+function checkQueryKeys(q) {
+  if (typeof q !== "object") throw new TypeError(`A query is a string, a RegExp or an object, not ${typeof q}`);
+  for (const f of QUERY_FLAGS) if (q[f] != null && typeof q[f] !== "boolean") throw new TypeError(`Query flag ${f} takes true or false, not ${JSON.stringify(q[f])}`);
+  const bad = Object.keys(q).filter((k) => !QUERY_KEYS.includes(k));
+  if (!bad.length) return;
+  const hint = (k) => {
+    if (QUERY_OPTIONS.includes(k)) return ` (${k} is an option: pass it in the second argument)`;
+    if (QUERY_ALIASES[k]) return k === "enabled" ? " (did you mean disabled: false?)" : ` (did you mean ${QUERY_ALIASES[k]}?)`;
+    const word = closest(k, QUERY_KEYS);
+    return word ? ` (did you mean ${word}?)` : "";
+  };
+  throw new Error(`Unknown query key${bad.length > 1 ? "s" : ""}: ${bad.map((k) => k + hint(k)).join(", ")}. A query takes ${QUERY_KEYS.join(", ")}`);
+}
+
 // A find() query as a predicate over nodes() records. Scripts run in their
 // own realm, so their RegExps fail `instanceof`.
+// How many elements a data read (find, expect, nodes, text) may take: never
+// fewer than a printed read.
+function searchLimit(ax) {
+  return Math.max(ax.searchMaxNodes ?? 10_000, ax.maxNodes ?? 0);
+}
+
 function matcher(query) {
   const isRegExp = (v) => Object.prototype.toString.call(v) === "[object RegExp]";
   const q = typeof query === "string" || isRegExp(query) ? { text: query } : (query ?? {});
+  checkQueryKeys(q);
   const test = (want, have) => {
     if (want == null) return true;
     if (have == null) return false;
@@ -1578,7 +1934,7 @@ function matcher(query) {
     test(q.id, n.id) &&
     test(q.value, n.value) &&
     (q.text == null || [n.label, n.value, n.placeholder, n.id, n.desc].some((v) => test(q.text, v))) &&
-    ["focused", "selected", "disabled", "settable"].every((f) => q[f] == null || Boolean(n[f]) === q[f]);
+    QUERY_FLAGS.every((f) => q[f] == null || Boolean(n[f]) === q[f]);
 }
 
 export const LOG_LIMIT = 8192;

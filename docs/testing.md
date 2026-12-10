@@ -18,6 +18,13 @@ Nothing in the smoke test is mocked.
   selected a line, a scroll moved the view; the frontmost app never changed.
 - The approval dialog and Escape to stop a script. (Terminal used to be
   refused outright; since 2026-11-19 it is ask first.)
+- `nostrings smoke --macos`, 2026-12-10 on macOS 27.2, twice (once with
+  `NOSTRINGS_TRACE=1`): 63 of 70 pass both times. New checks that pass: hung
+  app reported as `not_responding`, SwiftUI custom action and list row count,
+  `choosePath` with no panel, the 3 `typeSecret` checks. Failing both times:
+  the effect check (a label click reads as changed), the open and save panel
+  checks (Go to Folder stays open), full screen and the 2 checks after it
+  (AXFullScreen error -25200), and the 40-scroll burst (no scroll event).
 - `nostrings smoke --macos`, 2026-11-19: all 51 checks pass (37 earlier that day) on the fixture
   app (below). By hand the same day: Control Center read through
   `ui.menuExtra("Control Center")`, Notification Center through
@@ -157,6 +164,43 @@ background:
 The frontmost-app check then covers these steps too. The two documents stay
 open in TextEdit; close them without saving (the temp directory is printed).
 For a meaningful result, keep some other app frontmost while it runs.
+
+### Locked Mac (by hand)
+
+A smoke test cannot unlock the Mac, so this one is manual. Lock with
+Ctrl+Cmd+Q, then from another machine (ssh) or a delayed command:
+
+```bash
+sleep 10; nostrings run 'const c = await ui.getApp("Calculator"); await c.typeText("2+2="); await c.getAXState()'
+```
+
+It must fail within a second with code `locked` and a message saying the
+screen is locked; after unlocking, Calculator's display must not show `4`
+(nothing was typed), and the password field must be empty. `nostrings doctor`
+run while locked must warn. Repeat with a second user switched in (fast user
+switching). Not run yet: the check was added 2026-12-09 without a Mac.
+
+### app.dom on an Electron app (by hand)
+
+`app.dom` needs an app started with a debugging port, which a smoke test
+must not do to the user's apps, so this one is manual. Quit VS Code (or
+another Electron app), then `open -a "Visual Studio Code" --args
+--remote-debugging-port=9333`, and:
+
+```bash
+nostrings run 'const c = await ui.getApp("Code"); await c.dom.targets(); await c.dom.query("a, button", {max: 10}); (await c.dom.text()).length'
+```
+
+Expect two dialogs the first time (the app, then "web pages, through its
+DevTools port"), the window listed by `targets()`, buttons with text and
+rects, and a non-zero text length. Then quit and reopen the app without the
+flag: the same call must fail with `no_devtools`. With Chrome 144+, turn on
+chrome://inspect/#remote-debugging and run `targets()` on Chrome: Chrome
+shows its own Allow prompt. Not run yet: added 2026-12-09 without a Mac.
+On Linux the same code path (minus `lsof` at `/usr/sbin`) read a headless
+Chromium page: targets, query (password value left out, a page that
+replaced `document.querySelectorAll` did not affect the read), text, html,
+and a bad selector.
 
 ## Android smoke test
 
@@ -424,6 +468,44 @@ network-isolated" warning before the result; the check now skips warning
 lines. Until those two are fixed the workflow runs only when started by
 hand (`gh workflow run android-emulator.yml`).
 
+### Emulator CI, 2026-12-09
+
+The failures above (bead ns-0bq.6) reproduced on the CI emulators and were
+fixed; `.github/workflows/android-emulator.yml` now also runs API 37
+(`system-images;android-37.0;google_apis;x86_64`), runs on pull requests that
+touch Android code, and is no longer informational, except API 36 (below). A failing check leaves
+what it saw in `$NOSTRINGS_SMOKE_DUMP` (the web screen's tree, raw display-0
+captures); the workflow prints it and uploads it as an artifact. Causes:
+- Web typing of `é 😀 日本`: the WebView took the set-text action but applied
+  it after the server's single 60 ms re-check, so typing fell through to key
+  events, which have no key for those characters. (For ASCII text the same
+  race would have typed it twice.) The server now re-checks for up to 1 s.
+- "The phone's screen did not change": the single-session smoke parked
+  display 0 on the Files app, whose empty state drew late (the
+  "No items" art appeared between the two captures on API 36) and, on API
+  37, re-rendered its text a few pixels differently. It now parks on
+  Settings > About and waits for two equal captures, as the two-session
+  smoke already did, then goes to the home screen before the phone-screen
+  checks (Settings is ask-first; one check's action asked for approval).
+- The list's row count (new with table counts, #77): ListView on API 34, 35
+  and 36 reports a row and column count of -1 (AOSP change "Use -1 for
+  ListView CollectionInfo"), so reads show no count there; API 37 reports
+  200. The smoke prints an `info` line instead of failing on 34 to 36.
+- On API 36 the fixture's WebView renderer crashed once per boot
+  (`Renderer process crash detected (code -1)`, no low-memory kill in
+  logcat), which by default takes the app down with it. The fixture now
+  reloads the page once, and the smoke waits up to 20 s for the page's
+  heading and dumps the tree when it is missing. In 2 of 3 runs the heading
+  was still missing after a 10 s wait although the next check (link, typing,
+  button) passed, so API 36 stays informational in CI until that is
+  understood.
+- The `{foreground: true}` and `moved_to_phone_screen` failures from the
+  2026-11-24 Mac run did not reproduce in any CI run.
+
+Results (one session, then two at once, same boot): API 34, 35 and 37 passed
+every check in 3 runs in a row; API 36 passed in 1 of 3, failing only "web
+content reads" after the renderer crash.
+
 ### Android support matrix
 
 What has run, per device and Android version. Hidden-screen sessions need
@@ -460,7 +542,9 @@ window whose app activates itself a second later, with the frontmost app
 sampled every 50 ms for 3 s (any switch must be undone within 300 ms, the
 user's app must be in front at the end, and the next read must say focus was
 given back); a sheet; an alert; hide and unhide; each SwiftUI control in the fixture's
-SwiftUI window; then a check that the frontmost app never changed. The last checks use the foreground route on purpose: drop a file,
+SwiftUI window; the fixture's Hang for 10 Seconds menu item, after which a
+read must fail with `not_responding` within 4 s and work again once the app
+answers; then a check that the frontmost app never changed. The last checks use the foreground route on purpose: drop a file,
 hover, an open panel, a save panel, then a whole-screen screenshot, the
 window list, menu bar extras, full screen and Spaces (`other_space`, then
 `activate` and `restore`), a check that no modifier key is left held down,

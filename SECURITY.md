@@ -75,6 +75,14 @@ computer. Treat it with the same care as giving someone remote control.
   host process writes it, not the script's process, and request parameters
   cannot overwrite the other fields. Typed text is recorded as a length
   only, unless you set `"log": {"text": true}`.
+- **Run traces (off by default).** With `trace.enabled` (or
+  `NOSTRINGS_TRACE=1`), the host process also writes
+  `~/.nostrings/traces/<start time>/`: each call's code, every request with
+  its parameters (typed text included), timing and outcome, the text the
+  agent got, and the images it got, mode 0600. A trace holds what was on
+  screen, so treat it like a screenshot folder before sharing it.
+  `typeSecret` values never appear (see Secrets). `trace.keep` (default 20)
+  bounds how many are kept. See "Run traces" in `docs/cli.md`.
 - **Local only.** Nothing is sent over the network. The helper listens on a
   Unix socket that only your user can open.
 
@@ -92,7 +100,7 @@ This is the full default list, from `askFirstByDefault` in
 | System and security prompts | `com.apple.systempreferences`, `com.apple.installer`, `com.apple.securityagent`, `com.apple.coreservices.uiagent`, `com.apple.usernotificationcenter`, `com.apple.appstore` |
 | Password managers | `com.apple.keychainaccess`, `com.apple.passwords`, `com.1password.1password`, `com.agilebits.onepassword7`, `com.bitwarden.desktop`, `com.lastpass.lastpassmacdesktop` |
 | Messages and calls | `com.apple.mobilesms`, `com.apple.facetime`, `com.apple.mail` |
-| Not one app | `macos:screen`, `macos:clipboard`, `macos:notifications`, `macos:system`, `macos:files` |
+| Not one app | `macos:screen`, `macos:clipboard`, `macos:notifications`, `macos:system`, `macos:files`, `macos:devtools:<bundle id>` (`app.dom`) |
 
 Order of checks for each app: `deny`, then `allow`, then this list (ask), then
 the `approval` mode.
@@ -100,6 +108,110 @@ the `approval` mode.
 One target is refused: Nostrings Helper itself
 (`io.github.vpatel9202.nostrings.helper`). Its windows are the approval
 dialogs, and an agent that could press them would approve itself.
+
+## Web pages through DevTools (`app.dom`)
+
+`app.dom` reads a Chromium or Electron app's pages over the Chrome DevTools
+Protocol. Because DevTools can read anything in a page (and a debugging port
+can do much more), it is limited:
+
+- **Attach only.** nostrings never relaunches an app, adds a flag, or opens a
+  port. It reads a port only when the app's own command line has
+  `--remote-debugging-port`, or Chrome 144+ has remote debugging turned on at
+  `chrome://inspect/#remote-debugging` (Chrome asks the user to allow each
+  connection).
+- **That app's port.** The port must be held by the approved app's own process
+  (checked with `lsof`), so a stale port file or another program's port is
+  not used.
+- **Asks first, twice.** The app's own approval, then `macos:devtools:<bundle
+  id>`. Revoke Session Approvals stops reads on a connection already open.
+- **Read only, fixed requests.** The connection is in the session's privileged
+  process, not the script runner (which has no network). Scripts send a CSS
+  selector, never CDP methods or JavaScript. The broker sends only
+  `Target.getTargets`, `Target.attachToTarget`/`detachFromTarget`,
+  `Page.getFrameTree`, `Page.createIsolatedWorld` and one `Runtime.evaluate`
+  of a fixed read script in that isolated world. Password field values are
+  left out; other text is returned as the page shows it, and secrets from
+  `secrets` are scrubbed as everywhere else.
+
+What it does not protect: a port the user opened is open to every program on
+this Mac for as long as the app runs, whether or not nostrings uses it. Close
+the app (or turn the Chrome toggle off) when done.
+
+## Secrets
+
+`app.typeSecret(name)` types a password or token into an app without the
+value entering the agent's context. You name each secret in
+`~/.nostrings/config.json`, with where to read it and the apps it may go to:
+
+```json
+{
+  "secrets": {
+    "github": { "keychain": { "service": "nostrings", "account": "github" }, "apps": ["com.apple.Safari"] },
+    "staging-db": { "env": "STAGING_DB_PASSWORD", "apps": ["com.example.dbclient"] }
+  }
+}
+```
+
+- **Where the value comes from.** `env`: an environment variable of the
+  nostrings MCP server (set it in the agent's MCP config `env` block, not in
+  a shell the agent can read) or of the CLI daemon when it started.
+  `keychain` (macOS): a generic password in your login Keychain, read with
+  `/usr/bin/security`. Make one with
+  `security add-generic-password -s nostrings -a github -w` (it prompts for
+  the value, so it stays out of your shell history). An item `security`
+  created lists it as trusted, so reading it does not prompt; an item another
+  app created makes macOS ask, and Always Allow there lets any program that
+  runs `security` read it without asking.
+- **The agent never holds it.** The script sends only the name. The host
+  process reads the value when the request comes and passes it to Nostrings
+  Helper or the phone; the runner process, the call's result and the action
+  log never get it (the log records `{"secret": "github"}`, even with
+  `log.text` on).
+- **Where it can land.** Nostrings Helper (or the phone's server) checks,
+  right before typing, that the target app is on the secret's `apps` list
+  and that the focused element is a password field (`AXSecureTextField` on
+  macOS, a password input on Android), whose value neither Accessibility nor
+  a screenshot shows. On the foreground route the app must also be in front.
+  Otherwise nothing is typed (`not_secure_field`, `denied`). On macOS the
+  keys are posted to that app's process even when it is in front, so a
+  panel that takes keys without becoming the front app (Spotlight) does not
+  get them. On Android the secret replaces the field's text. `"anyField":
+  true` drops the password-field check for a secret that goes into a normal
+  field (an API token box); the value is then visible in screenshots of
+  that field.
+- **Scrubbed from replies.** Once a session has read a secret, every reply
+  to the script has that value replaced by `[secret <name>]`: tree values,
+  `text()`, OCR results, clipboard reads, error messages and action log
+  lines. Screenshots are pictures and are not changed. Only the exact value
+  is replaced: part of it (a read cut at 160 characters, a field after one
+  BackSpace, a selection) is not recognized. Values must be 8 to 4096
+  characters with no line breaks or tabs.
+- **Low-entropy secrets are not protected.** The scrubbing is itself a
+  test: a script can type a guess into a field, read it back and see
+  whether it comes back as `[secret <name>]`. A long random token is safe
+  from that; a PIN or a dictionary word is not. Typing time also shows the
+  value's length.
+- **A listed browser means any site.** A secret listed for Safari or Chrome
+  can be typed into a password field on any page the agent opens there,
+  including one an attacker controls. List a browser only for secrets you
+  would type into it on any site, or use a dedicated app.
+- **What it does not stop.** An agent with a shell can read your config,
+  environment and Keychain items itself (`security find-generic-password`),
+  and anything running as you can too. `typeSecret` keeps a secret out of
+  the model's context in normal use; it does not hide a secret from a
+  process that goes looking for it. An approved app that receives a secret
+  can do whatever it does with it, so list only the apps that should get
+  it.
+- **Tested so far:** unit tests of the host side on Linux; the Swift and
+  Java checks compile in CI; the 3 `smoke --macos` checks (type into a
+  password field, refuse a plain field, value in no result or log) pass on
+  macOS 27.2, and a traced smoke run has no trace of the value. Not yet run
+  on Android.
+- **Run traces.** A run trace (off unless you turn it on) gets the same
+  scrubbing: it is written from what the host already redacted, and a
+  `typeSecret` request is traced as `{"secret": "<name>"}`. As with
+  replies, a value is replaced only after the session has read that secret.
 
 ## What does not
 

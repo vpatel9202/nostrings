@@ -35,7 +35,13 @@ The loop:
    "OK"}); await app.click(ok.index)`. `app.text(i)` gives a field's full text, and `app.scrollTo(query)` scrolls a
    list until the element shows. Check steps in the same call with
    `await app.expect({label: "Saved"})`; it stops the call and shows the
-   window if the check fails.
+   window if the check fails. A line `(no visible change: ...)` after a click
+   or typing means the window reads as it did before: the input may not have
+   landed. Read and retry another way (another element, `{foreground: true}`)
+   instead of moving on.
+   A coded error ends with `[code] retry: ...`: `check_first` means the action may
+   have happened, so read before repeating it; `fix_first` means nothing
+   happened and the hint says what to change; `no` means ask the user.
 4. When the tree is empty or nearly so (a read shows one or two elements:
    remote desktops, virtual machines, canvases, games), the screen is drawn, not
    described. Use `app.ocr()`: text lines with `@x,y wxh` frames you can click
@@ -73,7 +79,10 @@ to pick from menus, `app.window().resize(w, h)`, `app.choosePath(path)` in
 open and save panels, and `app.paste(text)` for long text. Beyond one app:
 `ui.windows()` finds an unexpected dialog's owner, `ui.menuExtra("Control
 Center")`, `ui.notifications()`, `ui.spotlight("Name")`. `help("macOS")`
-lists them. Call `ui.quitLaunched()` when done with apps you opened.
+lists them. In a Chromium or Electron app whose tree is too thin, and only if
+the user started it with a debugging port, `app.dom.query("css selector")`
+reads the page (`help("DevTools")`). Call `ui.quitLaunched()` when done with
+apps you opened.
 
 Saved scripts: at the start of a GUI task, check `ui.scripts.list()`; if a
 saved script fits, `await ui.scripts.run("name", {…args})` does it in one
@@ -101,6 +110,11 @@ background with `{window: <title>}` before passing `{foreground: true}`. Use
 foreground only for the step that needs it, not every action after it: the
 app stays frontmost and the user's app switch then trips "Stopped:".
 
+Passwords and tokens: never ask the user to paste one to you. Click the password
+field, then `app.typeSecret(name)` with a name the user set up under `secrets` in
+`~/.nostrings/config.json`; the value never reaches you. If none fits, ask the user
+to add one (SECURITY.md#secrets).
+
 To rename a file in Finder: click the item, `pressKey("Return")`,
 `pressKey("super+a")` (the field selects only the base name, and `ctrl+a`
 moves to line start on macOS), `typeText(name)`, `pressKey("Return")`.
@@ -112,3 +126,11 @@ call fails with "denied", tell the user what you need and why;
 do not look for a way around it. If a result starts with "Stopped:" (the user
 switched away or pressed Escape), stop GUI work and ask before continuing. Call `js_reset` when the session is
 stuck or a binding should be dropped.
+
+First run on a Mac: if a call fails with "Nostrings Helper is missing", the
+one-time setup has not run. It builds a small helper app and asks the user to
+grant Accessibility and Screen Recording in System Settings, so the user has
+to be at the Mac. Ask them to run `npx -y nostrings@<version> setup` in a
+terminal, with the version of the plugin's MCP server (`nostrings setup` if
+they installed nostrings globally instead), then retry. Android needs no
+setup, only a device in `adb devices`.

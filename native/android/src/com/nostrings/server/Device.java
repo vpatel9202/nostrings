@@ -1105,6 +1105,7 @@ final class Device {
                 return Input.ok("keys");
             }
             case "type":
+                if (p.has("secret") || p.has("secretApps")) return typeSecret(p, d, input);
                 return type(p.getString("text"), d, input);
             case "click": {
                 float x = (float) p.getDouble("x"), y = (float) p.getDouble("y");
@@ -1198,6 +1199,49 @@ final class Device {
         return false;
     }
 
+    // app.typeSecret: the broker sends `secret` and `secretApps` (and
+    // `anyField` when the user allowed any field) with a secret's value.
+    // Set only on the focused field it checked: a listed app's, a password
+    // field unless anyField. Keys are a fallback only after checking the
+    // focused field again, and never go to whatever has focus when no field does.
+    private JSONObject typeSecret(JSONObject p, int d, Input input) throws Exception {
+        JSONArray apps = p.optJSONArray("secretApps");
+        if (apps == null || apps.length() == 0) throw new Server.Coded("bad_request", "A secret came without its app list. Nothing was typed.");
+        String text = p.getString("text");
+        boolean anyField = p.optBoolean("anyField", false);
+        AccessibilityNodeInfo field = inputFocus(d);
+        for (int i = 0; i < 15 && (field == null || !field.isEditable()); i++) {
+            sleep(100);
+            clearAccessibilityCache();
+            field = inputFocus(d);
+        }
+        checkSecretField(field, apps, anyField);
+        Bundle args = new Bundle();
+        args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text);
+        if (field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) {
+            // Web nodes can say yes and keep nothing; a password field's text
+            // is masked, so check only that it now holds something.
+            sleep(60);
+            field.refresh();
+            CharSequence now = field.getText();
+            boolean hint = Build.VERSION.SDK_INT >= 26 && field.isShowingHintText();
+            if (now != null && now.length() > 0 && !hint) return Input.ok("set-text");
+        }
+        clearAccessibilityCache();
+        checkSecretField(inputFocus(d), apps, anyField);
+        if (input.typeKeys(text)) return Input.ok("keys");
+        throw new Server.Coded("bad_key", "The field did not take the secret and it has characters with no key on the virtual keyboard. Nothing was typed.");
+    }
+
+    private static void checkSecretField(AccessibilityNodeInfo field, JSONArray apps, boolean anyField) throws Exception {
+        if (field == null || !field.isEditable()) throw new Server.Coded("not_secure_field", "No text field has focus; tap the password field first. Nothing was typed.");
+        String pkg = field.getPackageName() == null ? "" : field.getPackageName().toString();
+        boolean listed = false;
+        for (int i = 0; i < apps.length(); i++) if (apps.getString(i).equalsIgnoreCase(pkg)) listed = true;
+        if (!listed) throw new Server.Coded("denied", "This secret may only be typed into " + apps.join(", ").replace("\"", "") + ", not " + pkg + ". Nothing was typed.");
+        if (!anyField && !field.isPassword()) throw new Server.Coded("not_secure_field", "The focused field is not a password field; tap the password field first. Nothing was typed.");
+    }
+
     private JSONObject type(String text, int d, Input input) throws Exception {
         AccessibilityNodeInfo field = inputFocus(d);
         // Right after a tap the field may not have focus yet (web pages move
@@ -1233,9 +1277,17 @@ final class Device {
                 String now = field.getText() == null ? "" : field.getText().toString();
                 if (now.equals(expected)) return Input.ok("set-text");
                 if (now.equals(before)) {
-                    // Web nodes stay stale after refresh(); look again fresh.
-                    clearAccessibilityCache();
-                    if (editableHolding(d, expected)) return Input.ok("set-text");
+                    // A WebView applies set-text asynchronously, and its nodes
+                    // stay stale after refresh(): look again, fresh, for up to
+                    // 1 s (a slow emulator took over 60 ms) before falling
+                    // back to keys, which would type the text a second time
+                    // if it lands late.
+                    for (int i = 0; i < 10; i++) {
+                        clearAccessibilityCache();
+                        if (editableHolding(d, expected)) return Input.ok("set-text");
+                        if (i == 9 || (!Tree.isWeb(field) && i >= 1)) break;
+                        sleep(100);
+                    }
                 }
                 if (now.equals(before)) {
                     // The field ignored it: fall through to key events.
@@ -1246,7 +1298,10 @@ final class Device {
             }
         }
         if (input.typeKeys(text)) return Input.ok("keys");
-        throw new Server.Coded("bad_key", "This text has characters with no key on the virtual keyboard, and no focused field took it directly");
+        String why = field == null ? "no field on this screen has input focus"
+                : !field.isEditable() ? "the focused element is not an editable field"
+                : "the focused field did not take the text directly";
+        throw new Server.Coded("bad_key", "This text has characters with no key on the virtual keyboard, and " + why);
     }
 
     // ---- screenshots

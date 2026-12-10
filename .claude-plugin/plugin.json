@@ -1,0 +1,37 @@
+{
+  "name": "nostrings",
+  "displayName": "nostrings",
+  "version": "0.7.0",
+  "description": "Computer use on your Mac and Android phone: one JavaScript call per step, accessibility diffs instead of screenshots, input in the background.",
+  "author": {
+    "name": "Vash Patel",
+    "url": "https://github.com/vpatel9202"
+  },
+  "homepage": "https://github.com/vpatel9202/nostrings#readme",
+  "repository": "https://github.com/vpatel9202/nostrings",
+  "license": "MIT",
+  "keywords": [
+    "computer-use",
+    "macos",
+    "android",
+    "accessibility",
+    "automation",
+    "mcp"
+  ],
+  "network": {
+    "hosts": [
+      "registry.npmjs.org"
+    ]
+  },
+  "skills": "./skills/",
+  "mcpServers": {
+    "nostrings": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "nostrings@0.7.0",
+        "mcp"
+      ]
+    }
+  }
+}

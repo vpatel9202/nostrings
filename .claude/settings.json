@@ -11,16 +11,6 @@
         "matcher": ""
       },
       {
-        "hooks": [
-          {
-            "command": "node \"$CLAUDE_PROJECT_DIR/scripts/import-approved.mjs\"",
-            "timeout": 120,
-            "type": "command"
-          }
-        ],
-        "matcher": "startup"
-      },
-      {
         "matcher": "compact",
         "hooks": [
           {

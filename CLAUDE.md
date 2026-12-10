@@ -69,7 +69,7 @@ npm install
 npm test                                  # unit tests, no GUI, any OS
 node bin/nostrings.mjs setup --rebuild    # rebuild the macOS helper after Swift changes
 node bin/nostrings.mjs smoke              # Calculator, real GUI (macOS)
-node bin/nostrings.mjs smoke --macos      # 60 checks on Nostrings Fixture
+node bin/nostrings.mjs smoke --macos      # 70 checks on Nostrings Fixture
 npm run build:android                     # Android server and test apps (SDK + JDK)
 node bin/nostrings.mjs smoke --android --serial emulator-5554
 ```
@@ -102,7 +102,9 @@ which apps need a dialog. More in docs/design.md.
 - Never fire two macOS privacy prompts at once; macOS drops the second.
 - Releases: `npm run version:bump X.Y.Z`, commit "Release X.Y.Z: ...", tag
   `vX.Y.Z`, push; CI publishes npm (trusted publishing), the MCP Registry and
-  the GitHub release.
+  the GitHub release. The plugins install from main and pin
+  `nostrings@X.Y.Z`, so until npm serves the new version (a few minutes)
+  plugin installs fail: push the tag with the bump commit, not later.
 
 ## graphify
 

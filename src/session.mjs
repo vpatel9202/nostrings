@@ -87,7 +87,7 @@ export class Session {
       }, timeoutMs);
     });
     try {
-      const result = await Promise.race([broker.eval(transformed, { title }), timeout]);
+      const result = await Promise.race([broker.eval(transformed, { title, source: String(code ?? "") }), timeout]);
       if (this.#warn) {
         result.content = [{ type: "text", text: this.#warn }, ...(result.content ?? [])];
         this.#warn = null;

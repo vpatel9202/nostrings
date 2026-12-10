@@ -394,12 +394,33 @@ func axWindows(_ pid: Int) -> [AXUIElement] {
     return axAttr(app, kAXWindowsAttribute) ?? []
 }
 
-func windowsInfo(_ pid: Int) -> [[String: Any]] {
+// The app's windows, or not_responding when the app does not answer
+// Accessibility in time (busy or hung: kAXErrorCannotComplete after the full
+// timeout). Without this a hung app looks windowless, and its on-screen
+// windows, which Accessibility then does not list, looked like windows on
+// another Space (ns-twb). A quick cannotComplete (an app still launching, or
+// one with no Accessibility server) stays windowless, as before.
+func axWindowsChecked(_ pid: Int) throws -> [AXUIElement] {
+    _ = try runningApp(pid)
+    let app = AXUIElementCreateApplication(pid_t(pid))
+    AXUIElementSetMessagingTimeout(app, 2.0)
+    var value: CFTypeRef?
+    let started = Date()
+    let err = AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value)
+    if err == .cannotComplete && Date().timeIntervalSince(started) >= 1.5 {
+        throw HelperError("The app isn't responding to Accessibility (busy or hung)", code: "not_responding")
+    }
+    guard err == .success else { return [] }
+    return (value as? [AXUIElement]) ?? []
+}
+
+func windowsInfo(_ pid: Int) throws -> [[String: Any]] {
+    let windows = try axWindowsChecked(pid)
     let app = AXUIElementCreateApplication(pid_t(pid))
     let focused: AXUIElement? = axAttr(app, kAXFocusedWindowAttribute)
     let main: AXUIElement? = axAttr(app, kAXMainWindowAttribute)
     var out: [[String: Any]] = []
-    for (i, w) in axWindows(pid).enumerated() {
+    for (i, w) in windows.enumerated() {
         guard let frame = axFrame(w) else { continue }
         var info: [String: Any] = [
             "index": i,
@@ -420,8 +441,9 @@ func windowsInfo(_ pid: Int) -> [[String: Any]] {
 // Normal windows of the app that are not on screen and that Accessibility
 // does not list: on another Space, such as a full-screen window whose Space
 // is not showing.
-func otherSpaceWindows(_ pid: Int) -> [[String: Any]] {
-    let listed = Set(axWindows(pid).compactMap { cgWindowID(pid: pid, window: $0) })
+func otherSpaceWindows(_ pid: Int) throws -> [[String: Any]] {
+    let ax = try axWindowsChecked(pid)
+    let listed = Set(ax.compactMap { cgWindowID(pid: pid, window: $0) })
     return cgWindows(pid: pid).compactMap { w in
         guard let id = w[kCGWindowNumber as String] as? Int, !listed.contains(id),
               (w[kCGWindowIsOnscreen as String] as? Bool) != true,
@@ -435,7 +457,7 @@ func otherSpaceWindows(_ pid: Int) -> [[String: Any]] {
 
 // Picks the window an action should target: an explicit index, else focused, main, first.
 func targetWindow(_ pid: Int, _ params: [String: Any]) throws -> (AXUIElement, Int) {
-    let windows = axWindows(pid)
+    let windows = try axWindowsChecked(pid)
     if windows.isEmpty { throw HelperError("The app has no open windows", code: "no_window") }
     if let i = params.int("window") {
         guard i >= 0 && i < windows.count else { throw HelperError("No window \(i); the app has \(windows.count)", code: "no_window") }
@@ -459,6 +481,17 @@ let treeAttributes: [String] = [
     kAXRoleDescriptionAttribute,
 ]
 
+let tableRoles: Set<String> = ["AXTable", "AXOutline", "AXGrid"]
+
+// A count attribute (AXRowCount) when the element has one,
+// else the length of the list attribute (AXRows) without copying it.
+func axCount(_ element: AXUIElement, count: String, list: String) -> Int? {
+    if let n: Int = axAttr(element, count), n >= 0 { return n }
+    var length: CFIndex = 0
+    guard AXUIElementGetAttributeValueCount(element, list as CFString, &length) == .success else { return nil }
+    return length
+}
+
 func axTree(_ params: [String: Any]) throws -> [String: Any] {
     let pid = try params.requireInt("pid")
     _ = try runningApp(pid)
@@ -467,7 +500,7 @@ func axTree(_ params: [String: Any]) throws -> [String: Any] {
     let maxText = params.int("maxText") ?? 160
     let includeMenus = params.bool("menus") ?? false
     enableWebAccessibility(pid)
-    let windowless = axWindows(pid).isEmpty
+    let windowless = try axWindowsChecked(pid).isEmpty
     let (window, windowIndex): (AXUIElement, Int) = windowless ? (AXUIElementCreateApplication(pid_t(pid)), -1) : try targetWindow(pid, params)
     let t = table(pid)
     var nodes: [[String: Any]] = []
@@ -522,6 +555,12 @@ func axTree(_ params: [String: Any]) throws -> [String: Any] {
         var settable: DarwinBoolean = false
         if AXUIElementIsAttributeSettable(element, kAXValueAttribute as CFString, &settable) == .success, settable.boolValue {
             node["settable"] = true
+        }
+        // A table's size, so an agent knows how many rows there are without
+        // paging through them. Outlines count expanded rows (as AXRows does).
+        if let role = node["role"] as? String, tableRoles.contains(role) {
+            if let n = axCount(element, count: "AXRowCount", list: kAXRowsAttribute) { node["rowCount"] = n }
+            if let n = axCount(element, count: "AXColumnCount", list: kAXColumnsAttribute) { node["columnCount"] = n }
         }
         nodes.append(node)
         if depth >= maxDepth { return }
@@ -647,6 +686,10 @@ func post(_ event: CGEvent?) {
 // Keyboard events go to the target app's process when it is in the
 // background, so typing does not depend on (or steal) the user's focus.
 var keyTargetPid: pid_t?
+// A secret's keys go to its app's process even when that app is in front,
+// never to the system: a panel that takes keys without becoming the front
+// app (Spotlight, the emoji picker) must not receive them.
+var secretKeysToPid = false
 
 func postKey(_ event: CGEvent?) {
     guard let e = event else { return }
@@ -654,6 +697,8 @@ func postKey(_ event: CGEvent?) {
     e.setIntegerValueField(.eventSourceUserData, value: syntheticMarker)
     if let route = backgroundRoute {
         route.postKey(e)
+    } else if secretKeysToPid, let pid = keyTargetPid {
+        e.postToPid(pid)
     } else if let pid = keyTargetPid, let app = NSRunningApplication(processIdentifier: pid), !app.isActive {
         e.postToPid(pid)
     } else {
@@ -666,13 +711,14 @@ let modifierKeyCodes: [String: CGKeyCode] = ["ctrl": 59, "shift": 56, "alt": 58,
 // Whether postKey sends to the system (the foreground route) rather than to a process.
 func postsToHID() -> Bool {
     if backgroundRoute != nil { return false }
+    if secretKeysToPid && keyTargetPid != nil { return false }
     if let pid = keyTargetPid, let app = NSRunningApplication(processIdentifier: pid), !app.isActive { return false }
     return true
 }
 
 func withKeyTarget<T>(_ params: [String: Any], _ body: () throws -> T) rethrows -> T {
     keyTargetPid = params.int("pid").map { pid_t($0) }
-    defer { keyTargetPid = nil }
+    defer { keyTargetPid = nil; secretKeysToPid = false }
     return try body()
 }
 
@@ -837,6 +883,36 @@ func typeText(_ params: [String: Any]) throws -> [String: Any] {
     }
     flush()
     return [:]
+}
+
+// app.typeSecret: the broker sends `secretApps` (and `anyField` when the
+// user allowed any field) with a secret's value. Checked here, after the
+// input route made the window key and right before typing: the keys go to
+// an app on that list, into a password field (whose value Accessibility and
+// screenshots do not show), or nothing is typed.
+func checkSecretTarget(_ params: [String: Any]) throws {
+    guard params["secret"] != nil || params["secretApps"] != nil else { return }
+    // Fail closed: a secret without a well-formed app list is not typed.
+    guard let apps = params["secretApps"] as? [String], !apps.isEmpty else {
+        throw HelperError("A secret came without its app list. Nothing was typed.", code: "bad_request")
+    }
+    let pid = pid_t(try params.requireInt("pid"))
+    let bundle = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? ""
+    if !apps.contains(where: { $0.caseInsensitiveCompare(bundle) == .orderedSame }) {
+        throw HelperError("This secret may only be typed into \(apps.joined(separator: ", ")), not \(bundle.isEmpty ? "pid \(pid)" : bundle). Nothing was typed.", code: "denied")
+    }
+    // Foreground keys go to whatever app is in front.
+    if params.string("mode") != "background" && NSWorkspace.shared.frontmostApplication?.processIdentifier != pid {
+        throw HelperError("\(bundle) is not in front, so the keys could reach another app. Nothing was typed.", code: "not_secure_field")
+    }
+    if params.bool("anyField") != true {
+        let app = AXUIElementCreateApplication(pid)
+        guard let focused: AXUIElement = axAttr(app, kAXFocusedUIElementAttribute),
+              (axAttr(focused, kAXSubroleAttribute) as String?) == "AXSecureTextField" else {
+            throw HelperError("The focused element is not a password field; click the password field first. Nothing was typed.", code: "not_secure_field")
+        }
+    }
+    secretKeysToPid = true
 }
 
 // typeText(text, {exact: true}): inserts each run of text through
@@ -1269,8 +1345,9 @@ func withInputRoute(_ params: [String: Any], _ kind: InputKind, _ body: () throw
 // each background action is checked right after it runs, and then watched
 // for `watchSeconds`: if the target app becomes frontmost in that time and the
 // user's input does not explain it (no mouse press just before, no Cmd+Tab),
-// the user's app gets focus back, once per watch. A late restore is reported
-// in the next guarded result as `lateFocusRestored`.
+// the user's app gets focus back, once per watch (set again and checked
+// for about 300 ms, since one set can lose to the activation). A late
+// restore is reported in the next guarded result as `lateFocusRestored`.
 final class FocusGuard {
     static let shared = FocusGuard()
     static let watchSeconds = 2.5
@@ -1284,6 +1361,7 @@ final class FocusGuard {
     private var restores = 0
     private var late: [String: Any]?
     private var observer: NSObjectProtocol?
+    private var generation = 0           // bumped by disarm and each arming; stops a running giveBack
 
     // Called once on the main thread at startup.
     func install() {
@@ -1305,8 +1383,34 @@ final class FocusGuard {
         return CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .flagsChanged) < min(window, 0.8)
     }
 
-    private func giveBack(to pid: pid_t) {
-        AXUIElementSetAttributeValue(AXUIElementCreateApplication(pid), kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+    // Gives the user's app focus back and checks that it stays back. One AX
+    // set can lose to an activation still in progress: the observer fires as
+    // the target activates, and the target can come back in front after the
+    // set (ns-pp8: the fixture stayed in front in 3 of 9 smoke runs although
+    // the guard had restored). So for about 300 ms read frontmost through
+    // Accessibility (live, unlike NSWorkspace, which updates on the main run
+    // loop) and set it again whenever the user's app is not in front. Stops
+    // when a third app comes forward, the user's own input explains the
+    // switch, or nostrings disarms or re-arms the guard. Returns false if the
+    // user's app is not frontmost at the end.
+    static let retryMicros: [useconds_t] = [0, 60_000, 60_000, 60_000, 60_000, 60_000, 60_000]
+    @discardableResult
+    private func giveBack(to user: pid_t, from target: pid_t) -> Bool {
+        let started = Date()
+        lock.lock(); let gen = generation; lock.unlock()
+        let userApp = AXUIElementCreateApplication(user)
+        let targetApp = AXUIElementCreateApplication(target)
+        AXUIElementSetMessagingTimeout(userApp, 0.5)
+        AXUIElementSetMessagingTimeout(targetApp, 0.5)
+        for wait in FocusGuard.retryMicros {
+            if wait > 0 { usleep(wait) }
+            lock.lock(); let current = generation; lock.unlock()
+            if current != gen || userCaused(target, since: started) { return true }
+            if axAttr(userApp, kAXFrontmostAttribute) as Bool? == true { continue }
+            if axAttr(targetApp, kAXFrontmostAttribute) as Bool? == false { return true }   // a third app is in front
+            AXUIElementSetAttributeValue(userApp, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+        }
+        return axAttr(userApp, kAXFrontmostAttribute) as Bool? == true
     }
 
     private func activated(_ app: NSRunningApplication) {
@@ -1335,7 +1439,15 @@ final class FocusGuard {
         restores += 1
         late = ["pid": Int(pid), "app": app.localizedName ?? "", "afterMs": ms, "restored": true]
         lock.unlock()
-        giveBack(to: user)
+        // This runs on the main thread; the retries sleep, so run them off it.
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self = self, !self.giveBack(to: user, from: pid) else { return }
+            self.lock.lock()
+            if self.late?["pid"] as? Int == Int(pid) {
+                self.late = ["pid": Int(pid), "app": app.localizedName ?? "", "afterMs": ms, "restored": false, "reason": "nostrings could not give focus back"]
+            }
+            self.lock.unlock()
+        }
     }
 
     // nostrings itself is bringing an app forward (activate, foreground
@@ -1343,6 +1455,7 @@ final class FocusGuard {
     // would pull the user's old app back over it.
     func disarm() {
         lock.lock(); defer { lock.unlock() }
+        generation += 1
         deadline = .distantPast
         userPid = 0
         if late?["restored"] as? Bool == false { late = nil }
@@ -1364,6 +1477,7 @@ final class FocusGuard {
         let userApp = front?.processIdentifier ?? 0
         let armed = userApp != 0 && userApp != pid
         if armed {
+            generation += 1
             restoredThisWatch = false
             targetPid = pid
             userPid = userApp
@@ -1383,7 +1497,7 @@ final class FocusGuard {
             restored = true
             late = nil
             lock.unlock()
-            giveBack(to: userApp)
+            if !giveBack(to: userApp, from: pid) { restored = false }
             lock.lock()
         }
         if armed { deadline = Date().addingTimeInterval(FocusGuard.watchSeconds) }
@@ -2746,7 +2860,39 @@ func requireOwnWindow(_ params: [String: Any]) throws {
     if owner != pid { throw HelperError("Window \(windowId) belongs to another app; a screenshot captures only the approved app's own windows.", code: "not_owned") }
 }
 
+// MARK: - Locked screen
+//
+// Behind the lock screen, synthetic keys and clicks may land in the
+// password field and screenshots may show the lock screen, so GUI methods fail
+// fast with `locked` instead of acting blind or waiting on an approval
+// dialog nobody can see. The check runs once per request: a long type or
+// drag that started unlocked finishes. Methods that need no approval (ping, listApps,
+// displays...) still work. CGSSessionScreenIsLocked is undocumented but long
+// used (Jamf, MDM scripts); if a macOS drops it, the check reads "unlocked"
+// and nothing changes. kCGSessionOnConsoleKey (its key string is
+// "kCGSSessionOnConsoleKey") is public: false when another
+// user's session is in front (fast user switching).
+func screenLockState() -> String? {
+    guard let session = CGSessionCopyCurrentDictionary() as? [String: Any] else { return nil }
+    if (session["CGSSessionScreenIsLocked"] as? Bool) == true { return "locked" }
+    if (session["kCGSSessionOnConsoleKey"] as? Bool) == false { return "away" }
+    return nil
+}
+
+func requireUnlocked(_ method: String, _ params: [String: Any]) throws {
+    if ungatedMethods.contains(method) { return }
+    // Putting the user's clipboard back after a paste must still work if the
+    // screen locked mid-paste.
+    if method == "pasteStash" && params.string("op") == "restore" { return }
+    switch screenLockState() {
+    case "locked": throw HelperError("The Mac's screen is locked. Unlock it to read or act on apps; nothing was sent.", code: "locked")
+    case "away": throw HelperError("Another user's session is on screen (fast user switching). Switch back to this user to read or act on apps; nothing was sent.", code: "locked")
+    default: return
+    }
+}
+
 func dispatch(_ connection: Connection, _ method: String, _ params: [String: Any]) throws -> Any {
+    try requireUnlocked(method, params)
     try gate(connection, method, params)
     try requireInsideApp(method, params)
     if method == "screenshot" { try requireOwnWindow(params) }
@@ -2754,15 +2900,15 @@ func dispatch(_ connection: Connection, _ method: String, _ params: [String: Any
     case "hello":
         connection.client = params.string("client") ?? connection.client
         return ["version": helperVersion, "platform": "macos", "pid": Int(getpid())]
-    case "ping": return ["version": helperVersion, "platform": "macos", "pid": Int(getpid()), "background": SkyLight.capabilities]
+    case "ping": return ["version": helperVersion, "platform": "macos", "pid": Int(getpid()), "background": SkyLight.capabilities, "locked": screenLockState() != nil]
     case "permissions": return permissions(params)
     case "listApps": return listApps()
     case "resolveApp": return try resolveApp(params.string("query") ?? "")
     case "launch": return try launch(params)
     case "activate": try activate(try params.requireInt("pid")); return [:]
     case "isActive": return ["active": try runningApp(try params.requireInt("pid")).isActive]
-    case "windows": return windowsInfo(try params.requireInt("pid"))
-    case "otherSpaceWindows": return otherSpaceWindows(try params.requireInt("pid"))
+    case "windows": return try windowsInfo(try params.requireInt("pid"))
+    case "otherSpaceWindows": return try otherSpaceWindows(try params.requireInt("pid"))
     case "axTree": return try axTree(params)
     case "menus": return try menuList(params)
     case "menuPress": return try guarded(params) { try menuPress(params) }
@@ -2806,8 +2952,8 @@ func dispatch(_ connection: Connection, _ method: String, _ params: [String: Any
         p["value"] = true
         return try guarded(p) { try setValue(p) }
     case "keys": return try withInputRoute(params, .keys) { try withKeyTarget(params) { try pressKeys(params) } }
-    case "type": return try withInputRoute(params, .keys) { try withKeyTarget(params) { try typeText(params) } }
-    case "insertText": return try withInputRoute(params, .keys) { try withKeyTarget(params) { try insertText(params) } }
+    case "type": return try withInputRoute(params, .keys) { try withKeyTarget(params) { () throws -> [String: Any] in try checkSecretTarget(params); return try typeText(params) } }
+    case "insertText": return try withInputRoute(params, .keys) { try withKeyTarget(params) { () throws -> [String: Any] in try checkSecretTarget(params); return try insertText(params) } }
     case "click": return try withInputRoute(params, .mouse) { try click(params) }
     case "cursor": return try cursorCommand(params)
     case "makeKey":
