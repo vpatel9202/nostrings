@@ -204,8 +204,10 @@ value entering the agent's context. You name each secret in
   can do whatever it does with it, so list only the apps that should get
   it.
 - **Tested so far:** unit tests of the host side on Linux; the Swift and
-  Java checks compile in CI. The `smoke --macos` checks for this and an
-  Android run have not been done yet.
+  Java checks compile in CI; the 3 `smoke --macos` checks (type into a
+  password field, refuse a plain field, value in no result or log) pass on
+  macOS 27.2, and a traced smoke run has no trace of the value. Not yet run
+  on Android.
 - **Run traces.** A run trace (off unless you turn it on) gets the same
   scrubbing: it is written from what the host already redacted, and a
   `typeSecret` request is traced as `{"secret": "<name>"}`. As with

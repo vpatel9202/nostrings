@@ -82,7 +82,7 @@
   one line; low-entropy secrets and listed browsers have limits described
   in SECURITY.md#secrets. The
   helper changed: run `nostrings setup`. Unit-tested and type-checked in CI;
-  the new `smoke --macos` checks have not yet run on a Mac, and the Android
+  its 3 `smoke --macos` checks pass on a Mac (macOS 27.2); the Android
   path is not yet run on a device.
 
 - Config typos are no longer ignored. A word setting outside its choices
