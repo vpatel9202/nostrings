@@ -222,14 +222,14 @@ export function intentPackages(spec) {
   if (spec == null) return [];
   if (typeof spec !== "object" || Array.isArray(spec)) throw codedError("An intent must be an object: {action, data, type, component, categories, extras}", "bad_request");
   const out = [];
-  if (spec.component != null) {
+  if ("component" in spec) {
     const [pkg, cls] = typeof spec.component === "string" ? spec.component.split("/") : [];
     if (!PACKAGE_NAME.test(pkg ?? "") || !cls) throw codedError(`Not a component ("package/.Activity"): ${spec.component}`, "bad_request");
     out.push(pkg);
   }
-  if (spec.package != null) {
-    if (!PACKAGE_NAME.test(String(spec.package))) throw codedError(`Not a package name: ${spec.package}`, "bad_request");
-    out.push(String(spec.package));
+  if ("package" in spec) {
+    if (typeof spec.package !== "string" || !PACKAGE_NAME.test(spec.package)) throw codedError(`Not a package name: ${spec.package}`, "bad_request");
+    out.push(spec.package);
   }
   return out;
 }
@@ -429,6 +429,9 @@ export class AndroidBackend extends EventEmitter {
   async #gate(method, params) {
     const pkg = params.pid;
     if (typeof pkg !== "string" || !pkg) throw codedError(`${method} needs an app (pid)`, "bad_request");
+    // A package name only: the server passes it to `am`, which would read a
+    // "pkg/.Activity" or "intent:..." argument as another app's activity.
+    if (!PACKAGE_NAME.test(pkg)) throw codedError(`Not a package name: ${pkg}`, "bad_request");
     const common = { client: this.client, device: this.label, approved: this.approved, ...(this.prompt ? { prompt: this.prompt } : {}) };
     const name = this.names.get(pkg);
     if (method === "activate") {

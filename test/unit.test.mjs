@@ -1872,7 +1872,7 @@ test("Android app.open(intent) cannot launch another package's activity unapprov
   assert.deepEqual(intentPackages(undefined), []);
   assert.deepEqual(intentPackages({ data: "geo:0,0" }), []);
   assert.deepEqual(intentPackages({ component: "com.a.b/.Main", package: "com.c.d" }), ["com.a.b", "com.c.d"]);
-  for (const bad of [{ component: "com.a.b" }, { component: "/.Main" }, { component: 7 }, { package: "x y" }, "geo:0,0", ["com.a.b"]]) {
+  for (const bad of [{ component: "com.a.b" }, { component: "/.Main" }, { component: 7 }, { component: null }, { package: "x y" }, { package: ["com.a.b"] }, "geo:0,0", ["com.a.b"]]) {
     assert.throws(() => intentPackages(bad), { code: "bad_request" }, JSON.stringify(bad));
   }
   const asked = [];
@@ -1884,7 +1884,12 @@ test("Android app.open(intent) cannot launch another package's activity unapprov
       const m = JSON.parse(line);
       sent.push(m);
       const result = m.method === "inspect" ? { locked: false } : { display: 0 };
-      queueMicrotask(() => b.pending.get(m.id)?.resolve(result));
+      queueMicrotask(() => {
+        const waiter = b.pending.get(m.id);
+        clearTimeout(waiter.timer);
+        b.pending.delete(m.id);
+        waiter.resolve(result);
+      });
     },
   };
   const pid = "com.example.maps";
@@ -1897,6 +1902,12 @@ test("Android app.open(intent) cannot launch another package's activity unapprov
     { component: `${pid}/.Main`, package: "com.android.settings" },
   ]) {
     await assert.rejects(b.request("activate", { pid, screen: "hidden", intent }), { code: "bad_request" }, JSON.stringify(intent));
+  }
+  // The app itself must be a package name: am reads "pkg/.Activity" or an
+  // "intent:" URI in that place as another app's activity.
+  for (const bad of ["com.android.settings/.Settings", "intent:tel:5551234#Intent;action=android.intent.action.CALL;end"]) {
+    await assert.rejects(b.request("activate", { pid: bad, screen: "hidden", intent: {} }), { code: "bad_request" }, bad);
+    await assert.rejects(b.request("click", { pid: bad, screen: "hidden", index: 1 }), { code: "bad_request" }, bad);
   }
   assert.equal(sent.length, 0, "an intent for another app reached the phone");
   assert.equal(asked.length, 0);

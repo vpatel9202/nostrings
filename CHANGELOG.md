@@ -8,8 +8,13 @@
   unasked (an ask-first app included). Such an intent now throws
   `bad_request` on the computer before anything reaches the phone, and the
   server on the phone refuses it as a backstop; `phone.open(intent)` still
-  opens it, asking for the app that handles it. Found by code review; unit
-  tested; the Android emulator CI runs the server change.
+  opens it, asking for the app that handles it. The app's own name must now
+  be a package name too (`am` read `pkg/.Activity` or an `intent:` URI there
+  as another app's activity), and an intent pinned to the app is passed with
+  `am start -p`: as the final argument it ended option parsing, so extras
+  were likely dropped (read in AOSP `Intent.parseCommandArgs`, not run). Found by code review;
+  unit tested and an Android smoke check of the refusal; the server-side
+  check is compiled in CI but no test reaches it past the host's.
 - `app.choosePath` no longer throws `go_to_folder_failed` when Go to Folder
   did close (bead ns-ltx; both panel checks in the 2026-12-10 `smoke
   --macos` run). It told the field had closed by counting text fields in the

@@ -2,7 +2,8 @@
 # Closes the P1 bead "Android: app.open(intent) can launch another package's
 # activity without approval", fixed in PR #99. Written in a cloud session,
 # which can't push beads. Run on the Mac AFTER
-# 2026-12-10-android-open-intent-gate.sh (it creates the bead) and after the
+# 2026-12-10-android-open-intent-gate.sh (it creates the bead; it lands with
+# PR #98) and after the
 # Android emulator CI passed "app.open refuses an intent for another app":
 #   sh docs/internal/bead-queue/2026-12-10-android-open-intent-gate-close.sh && bd dolt push
 # then delete both files in the next commit. No Mac or phone check needed.

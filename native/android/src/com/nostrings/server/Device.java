@@ -585,6 +585,9 @@ final class Device {
     }
 
     private JSONObject activate(String pkg, int d, JSONObject intentSpec) throws Exception {
+        // A package name only: am would read "pkg/.Activity" or "intent:..." as
+        // another app's activity (the host checks this too).
+        if (!pkg.matches("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+")) throw new Server.Coded("bad_request", "Not a package name: " + pkg);
         String component;
         if (intentSpec != null) {
             component = null;
@@ -660,7 +663,7 @@ final class Device {
             if (intent.getType() != null) cmd.addAll(java.util.Arrays.asList("-t", intent.getType()));
             for (String c : intent.getCategories()) cmd.addAll(java.util.Arrays.asList("-c", c));
             if (intent.getComponent() != null) cmd.addAll(java.util.Arrays.asList("-n", intent.getComponent().flattenToShortString()));
-            else cmd.add(intent.getPackage()); // am start's final argument may be a package
+            else cmd.addAll(java.util.Arrays.asList("-p", intent.getPackage()));
             JSONObject extras = intentSpec.optJSONObject("extras");
             if (extras != null) {
                 for (java.util.Iterator<String> it = extras.keys(); it.hasNext(); ) {
