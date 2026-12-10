@@ -39,10 +39,14 @@ export function runDaemon() {
           title: request.title,
           timeoutMs: request.timeoutMs || config.timeoutMs,
         });
-      case "reset":
-        sessions.get(name)?.reset();
+      case "reset": {
+        const drained = sessions.get(name)?.reset();
         sessions.delete(name);
+        // Reply once the old session has let go of its devices, so a run
+        // right after `nostrings reset` doesn't find its apps still open.
+        await drained;
         return { ok: true, content: [{ type: "text", text: `Session "${name}" reset.` }] };
+      }
       case "list":
         return { ok: true, content: [{ type: "text", text: [...sessions.keys()].join("\n") || "(no sessions)" }] };
       case "stop":
