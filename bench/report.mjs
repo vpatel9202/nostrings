@@ -24,11 +24,13 @@ const records = files
   .flatMap((f) => fs.readFileSync(f, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)))
   .filter((r) => r.setup && !r.infra)
   // Subscription runs are estimated costs on a different transport; never pooled with API runs.
-  .filter((r) => (r.transport ?? "api") === opts.transport)
+  // --transport all keeps both and labels each row with its transport, for a
+  // table where a setup that can only run on one transport (cu) sits beside the rest.
+  .filter((r) => opts.transport === "all" || (r.transport ?? "api") === opts.transport)
   // Results from before 0.5.0 name the setup by the project's old name.
   .map((r) => (r.setup === "glovebox" ? { ...r, setup: "nostrings" } : r));
 if (!records.length) throw new Error(`No ${opts.transport} results yet. Run node bench/run.mjs first.`);
-console.log(`Transport: ${opts.transport}${opts.transport === "subscription" ? " (costs estimated at API list prices)" : ""}`);
+console.log(`Transport: ${opts.transport}${opts.transport === "api" ? "" : " (subscription costs estimated at API list prices)"}`);
 
 // Only setups with results, so older result files report as they did.
 const SETUPS = [
@@ -43,7 +45,8 @@ const tasks = TASKS.map((t) => t.id).filter((id) => records.some((r) => r.task =
 
 // Runs of one task and setup, split by model and effort so two models never
 // share a median. Tables list one row per combination.
-const configOf = (r) => `${r.model ?? "?"}|${r.effort ?? "?"}`;
+const transportTag = (r) => (opts.transport === "all" ? ` (${r.transport ?? "api"})` : "");
+const configOf = (r) => `${r.model ?? "?"}|${r.effort ?? "?"}${transportTag(r)}`;
 const configs = [...new Set(records.map(configOf))].sort();
 
 function cell(task, setup, config) {
@@ -107,7 +110,7 @@ const usd2 = (v) => fmt.usd(v);
 const num1 = (v) => fmt.n(v);
 
 // ---- summary.md -------------------------------------------------------------
-const models = [...new Set(records.map((r) => `${r.model ?? "?"} (effort ${r.effort ?? "?"})`))].join(", ");
+const models = [...new Set(records.map((r) => `${r.model ?? "?"} (effort ${r.effort ?? "?"}${transportTag(r) ? `, ${r.transport ?? "api"}` : ""})`))].join(", ");
 const dates = records.map((r) => r.date.slice(0, 10)).sort();
 const lines = [
   "# Benchmark results",
