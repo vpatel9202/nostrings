@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Android: after `js_reset`, the next session starts once the phone's server
+  has closed the old session's apps on its hidden screen (at most 8 s).
+  Before, the new session's first `getApp` could fail now and then with
+  `open_in_other_session` (seen in CI on API 35 and 36).
+
 - macOS: `app.window().fullScreen()` and `restore()` throw the new code
   `sheet_open` when the change fails while a sheet (a dialog or file panel)
   is open on the window, instead of only "Setting AXFullScreen failed
