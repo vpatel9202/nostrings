@@ -1,9 +1,18 @@
 name: android-emulator
 # The Android smoke tests (one session and two at once) on x86_64 emulators,
 # on Linux runners with KVM: on pull requests that touch Android code, and by
-# hand (`gh workflow run android-emulator.yml`).
+# hand (`gh workflow run android-emulator.yml`). By hand, `apis` picks the
+# emulators and `repeat` runs the one-session smoke up to that many times,
+# stopping at the first failure so the logs are about it (flake hunting).
 on:
   workflow_dispatch:
+    inputs:
+      apis:
+        description: 'API levels, as JSON (37 must be "37.0")'
+        default: '[34, 35, 36, "37.0"]'
+      repeat:
+        description: One-session smoke runs per emulator (stops at the first failure)
+        default: '1'
   pull_request:
     paths:
       - native/android/**
@@ -21,7 +30,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [34, 35, 36, "37.0"]
+        api: ${{ fromJSON(inputs.apis || '[34, 35, 36, "37.0"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     # API 36: the fixture's WebView renderer crashes once per boot on this
@@ -55,6 +64,7 @@ jobs:
       - name: Smoke on the API ${{ matrix.api }} emulator
         env:
           NOSTRINGS_SMOKE_DUMP: ${{ github.workspace }}/smoke-dump
+          REPEAT: ${{ inputs.repeat || '1' }}
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api }}
@@ -65,7 +75,7 @@ jobs:
           script: |
             mkdir -p smoke-dump
             adb -s emulator-5554 shell input keyevent 82 || true
-            node bin/nostrings.mjs smoke --android --serial emulator-5554; one=$?; node bin/nostrings.mjs smoke --android --sessions 2 --serial emulator-5554; two=$?; adb -s emulator-5554 logcat -d > smoke-dump/logcat.txt || true; exit $((one | two))
+            one=0; i=0; while [ $i -lt $REPEAT ] && [ $one -eq 0 ]; do i=$((i+1)); echo "== one-session smoke, run $i of $REPEAT"; node bin/nostrings.mjs smoke --android --serial emulator-5554; one=$?; done; node bin/nostrings.mjs smoke --android --sessions 2 --serial emulator-5554; two=$?; adb -s emulator-5554 logcat -d > smoke-dump/logcat.txt || true; adb -s emulator-5554 logcat -b events -d > smoke-dump/events.log || true; exit $((one | two))
       - name: Print what failing checks saw
         if: always()
         run: |
@@ -73,6 +83,8 @@ jobs:
           for f in smoke-dump/*.txt; do [ "$(basename "$f")" = logcat.txt ] && continue; echo "== $f"; cat "$f"; done 2>/dev/null || true
           grep -iE "nostrings|chromium|cr_|webview" smoke-dump/logcat.txt | grep -iE "error|exception|fail" | tail -40 || true
           grep -iE "lmkd|lowmemory|kill|sandboxed_process|privileged_process|has died|Process .* died|renderer|freez" smoke-dump/logcat.txt | grep -viE "variations" | tail -60 || true
+          echo "== input dispatch problems"; grep -E "InputDispatcher|InputManager" smoke-dump/logcat.txt | grep -iE "drop|inject|fail|no touch|not found|timed out" | tail -40 || true
+          echo "== the fixture's activities and tasks (event log)"; grep -E "com\.nostrings\.fixture" smoke-dump/events.log | grep -E "wm_|am_" | tail -120 || true
           python3 - <<'PY' || true
           import base64, glob, struct, zlib
           for f in sorted(glob.glob("smoke-dump/*.raw")):
