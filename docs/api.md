@@ -338,7 +338,10 @@ Everything here works on the background route unless it says foreground.
 - `app.window(i)` (default: the window reads use) has `move(x, y)` and
   `resize(w, h)` in screen points, `minimize()`, `restore()` (also leaves
   full screen), `raise()`, `zoom()`, `fullScreen(on)`, and `close()`. None of
-  them bring the app forward.
+  them bring the app forward. When the full screen change fails while a
+  sheet (a dialog or file panel) is open on the window, `fullScreen()` and
+  `restore()` throw `sheet_open`: close the sheet first. (macOS appears to
+  refuse full screen with a sheet open; not yet confirmed on a Mac.)
 - `app.quit({force})`, `app.hide()`, `app.unhide()`. `quit` returns
   `{terminated: false}` when the app stays open to ask about unsaved changes;
   its sheet shows in the next read.
@@ -797,6 +800,7 @@ after a failed multi-step call, read before repeating it.
 | `no_file_panel` | `fix_first` | Nothing was typed. Open the file panel first. |
 | `no_devtools` | `fix_first` | No usable DevTools port. The user must start the app with --remote-debugging-port or turn on Chrome's toggle. |
 | `go_to_folder_missing` | `fix_first` | No path was typed. Read the tree to see what the panel shows. |
+| `sheet_open` | `fix_first` | Full screen did not change. Close the sheet (dialog or file panel) on the window first. |
 | `not_responding` | `check_first` | The app is busy or hung. Reads are safe to repeat after a wait; an action may still land, so read before repeating it. |
 | `action_failed` | `check_first` | Apps sometimes report a failure for an action that worked. Read before repeating it. |
 | `go_to_folder_failed` | `check_first` | The panel may be in another folder now. Read the tree before trying again. |
