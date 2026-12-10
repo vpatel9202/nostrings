@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- macOS: the action log names the `foreground` route for input that went to
+  the system (it used to leave the route out), so a log shows which clicks
+  moved the real pointer. The benchmark records those routes per run
+  (`routes`, `foregroundPointer`) next to its cursor watch, plus when the
+  cursor first moved and whether it was put back.
 - macOS: an input request (`click`, `scroll`, `drag`, `hover`, `gesture`,
   `keys`, `type`, `insertText`) that Escape or Stop interrupts before it sent
   any input now fails with `cancelled` instead of answering ok. A background
