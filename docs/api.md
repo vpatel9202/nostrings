@@ -396,8 +396,8 @@ Everything here works on the background route unless it says foreground.
   It checks the panel before each step rather than typing blind: with no open
   or save panel showing it throws `no_file_panel` before any key; it waits up
   to 3 s for the Go to Folder field and throws `go_to_folder_missing` if it
-  never shows; `go_to_folder_failed` means the field stayed open (the folder
-  may not exist); `file_panel_open` means the panel was still up 3 s after
+  never shows; `go_to_folder_failed` means the field, found by the path
+  typed into it, stayed open (the folder may not exist); `file_panel_open` means the panel was still up 3 s after
   confirming (a replace prompt, for example). A panel is a sheet, or its own
   window for an app-modal panel, that holds a file list or a Save As field.
   Open it and wait for it before calling: `await app.expect({role: "sheet"})`

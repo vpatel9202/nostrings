@@ -983,7 +983,10 @@ export async function runMacSmoke({ keep = false, foreground = true } = {}) {
       const typed = fixture.readFixtureLog().slice(from).filter((e) => /^(text|notes|canvas\.key|web|menu)$/.test(e.event));
       step("choosePath with no panel throws and types nothing", /no_file_panel/.test(r.text) && typed.length === 0, `${r.text.slice(0, 200)} ${JSON.stringify(typed.slice(0, 3))}`);
     }
-    await check("open panel: choose a file (foreground)", `await fx.menu("File > Open…"); await sleep(1200); await fx.choosePath(${JSON.stringify(file)})`, "open", (e) => e.ok && e.path.endsWith("pick-me.txt"));
+    // A failed open-panel check leaves the panel (and maybe Go to Folder) up;
+    // close both so the save check is not failed by it.
+    const closePanel = (r) => (r.isError ? run(`await fx.pressKey("Escape", {foreground: true}); await sleep(500); await fx.pressKey("Escape", {foreground: true}); await sleep(500)`) : null);
+    await closePanel(await check("open panel: choose a file (foreground)", `await fx.menu("File > Open…"); await sleep(1200); await fx.choosePath(${JSON.stringify(file)})`, "open", (e) => e.ok && e.path.endsWith("pick-me.txt")));
     await check("save panel: name and folder (foreground)", `await fx.menu("File > Save…"); await sleep(1200); await fx.choosePath(${JSON.stringify(path.join(dir, "named.txt"))})`, "save", (e) => e.ok && e.path.endsWith("named.txt"));
     // A failed panel check above can leave its sheet open, and macOS appears to
     // refuse full screen while one is (sheet_open). Close it, so one failure does
