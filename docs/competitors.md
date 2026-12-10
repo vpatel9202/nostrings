@@ -7,7 +7,7 @@ user-facing table is in [README › How it compares](../README.md#how-it-compare
 ## 2026-12-10: phone-harness (focused review)
 
 **Method.** [phone-harness](https://github.com/phone-harness/phone-harness)
-(~7.2k stars, MIT, Python, 0.3.3) cloned from GitHub on 2026-12-10 at
+(7,166 stars by GitHub search on 2026-12-10, MIT, Python, 0.3.3) cloned from GitHub on 2026-12-10 at
 `f509660` and read: README, SKILL.md, helpers, the Android and iPhone
 backends, and the OpenClaw and Hermes plugins. Nothing was run. Other
 matches for the name, not reviewed further: PhoneHarness/PhoneHarness (an
@@ -21,7 +21,8 @@ OCR to read, events posted to the window to act), an Android over adb
 (uiautomator tree, `input` commands), and hosted Android and iPhone phones
 sold as Phone Harness Cloud. It ships plugins for OpenClaw and Hermes Agent
 and a hosted MCP server (cloud phones only). Telemetry is on by default
-(PostHog, opt out with `DO_NOT_TRACK=1`). No benchmark is published.
+(PostHog, opt out with `DO_NOT_TRACK=1`), except under Hermes, where it is
+opt-in. No benchmark is published.
 
 **Where nostrings is ahead, by the same reading:**
 
@@ -34,9 +35,11 @@ and a hosted MCP server (cloud phones only). Telemetry is on by default
   recycled rows, notifications, intents, AppFunctions, pinch and rotate.
 - **Safety.** phone-harness's core CLI has no approval step and no sandbox:
   scripts are plain Python with full access to the computer, plus a raw
-  adb `shell()`. Approval exists only in its OpenClaw and Hermes plugins,
-  which ask once per script and show the whole script (an AST check can
-  auto-run phone-only scripts, off by default). nostrings runs cells
+  adb `shell()`. Approval exists only in its plugins: OpenClaw asks per
+  script, shows the whole script and refuses non-owners; Hermes shows a
+  short description and has no owner check. In both, one "always" answer
+  covers later scripts in the session, and an opt-in AST check can auto-run
+  phone-only scripts. nostrings runs cells
   without privileges and asks per app, with sensitive Android apps always
   asking.
 - **The Mac itself.** phone-harness drives phones only.
@@ -49,10 +52,11 @@ and a hosted MCP server (cloud phones only). Telemetry is on by default
   it for the length of the gesture. It handles the window's Connect,
   "iPhone in Use" and "Timed Out" states. nostrings has no iOS at all.
 - **Hosted phones** (a paid service; not a gap for an open-source tool).
-- **OpenClaw and Hermes Agent plugins** with owner-only, per-script approval.
+- **OpenClaw and Hermes Agent plugins** with a per-script approval prompt.
 - **List walking.** `scroll_collect` scrolls a list, de-dupes rows, and
   stops when the screen stops changing, returning `{items, stop, scrolls}`.
-  nostrings has `scrollTo(query)` and leaves the collect loop to the script.
+  nostrings has `scrollTo(query)` and a de-duping collect loop in
+  [recipes.md](recipes.md) that the script writes itself.
 - **Wireless pairing from its CLI** (`phone-harness android pair CODE`) and
   a saved primary phone.
 - **Setup by prompt.** The README's first instruction is one prompt to paste
@@ -78,8 +82,9 @@ keep scripts away from that), default-on telemetry, and hosted phones.
 Already covered, so no bead: saved helpers across sessions (saved scripts),
 waits (`expect`, `settle`, `waitForChange`), keeping the phone awake
 (automatic on hidden screens), OCR on Android screens the tree cannot read
-(`app.ocr` works on any handle on a Mac host), `open_url` and `push_file`
-(`phone.open`, `phone.push`), lock detection (`locked`).
+(`app.ocr` is shared by every handle on a Mac host; by code reading, not
+run on Android), `open_url` and `push_file` (`phone.open`, `phone.push`;
+phone-harness has these on cloud phones only), lock detection (`locked`).
 
 ## 2026-12-09
 
