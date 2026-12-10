@@ -295,8 +295,8 @@ export async function runAndroidSmoke({ serial, keep = false } = {}) {
   const snapshot = async (why) => {
     if (snapped || !emulator || !process.env.NOSTRINGS_SMOKE_DUMP) return;
     snapped = true;
-    const keep = /Display #|displayId=|Task\{|Task id|ActivityRecord\{|Resumed|mFocused|visible=|state=|finishing/;
-    const activities = (await adb(["-s", transport, "shell", "dumpsys", "activity", "activities"]).catch((e) => e.message)).split("\n").filter((l) => keep.test(l));
+    const wanted = /Display #|displayId=|Task\{|Task id|ActivityRecord\{|Resumed|mFocused|visible=|state=|finishing/;
+    const activities = (await adb(["-s", transport, "shell", "dumpsys", "activity", "activities"]).catch((e) => e.message)).split("\n").filter((l) => wanted.test(l));
     const windows = (await adb(["-s", transport, "shell", "dumpsys", "window", "displays"]).catch((e) => e.message)).split("\n").filter((l) => /Display:|mDisplayId|Window\{|mCurrentFocus|mFocusedApp|isVisible|mHasSurface/.test(l));
     const displays = await adb(["-s", transport, "shell", "dumpsys", "display"]).catch((e) => e.message);
     const virtual = displays.split("\n").filter((l) => /mDisplayId|nostrings:|mBaseDisplayInfo.*nostrings|state ON|state OFF/.test(l)).slice(0, 40);
@@ -307,8 +307,9 @@ export async function runAndroidSmoke({ serial, keep = false } = {}) {
   const run = async (code) => {
     const reply = await mcp.js(code);
     if (reply.isError) {
-      const lines = reply.text.trim().split("\n").filter((l) => l.trim() && !/^nostrings warning/.test(l));
-      const error = lines.length > 1 ? `${lines.at(-1)} (${lines.at(-2).trim().slice(0, 300)})` : lines.at(-1);
+      const lines = reply.text.trim().split("\n").filter((l) => l.trim() && !/^nostrings (warning|note)/.test(l));
+      const last = lines.at(-1) ?? "error";
+      const error = lines.length > 1 && /^\[\w+\] retry:/.test(last) ? `${last} (${lines.at(-2).trim().slice(0, 300)})` : last;
       await snapshot(error);
       return { error };
     }

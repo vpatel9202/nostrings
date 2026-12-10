@@ -516,7 +516,7 @@ It did not reproduce: API 34 then passed 13 one-session runs in a row over
 two cold boots (runs 48458405296 and 48462473892). Since then:
 - A failing smoke cell reports its message as well as its code, and the
   first one on an emulator saves where the fixture's activities, windows
-  and displays were (`first-failure-state.txt` in `$NOSTRINGS_SMOKE_DUMP`).
+  and displays were (`<pid>-first-failure-state.txt` in `$NOSTRINGS_SMOKE_DUMP`).
 - The workflow prints the device broker's log (server starts and stops), the
   fixture's lines from the event log, and input-dispatch errors.
 - By hand, the workflow takes `apis` (a JSON list) and `repeat` (one-session

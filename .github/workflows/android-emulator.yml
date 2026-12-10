@@ -75,7 +75,7 @@ jobs:
           script: |
             mkdir -p smoke-dump
             adb -s emulator-5554 shell input keyevent 82 || true
-            one=0; i=0; while [ $i -lt $REPEAT ] && [ $one -eq 0 ]; do i=$((i+1)); echo "== one-session smoke, run $i of $REPEAT"; node bin/nostrings.mjs smoke --android --serial emulator-5554; one=$?; done; node bin/nostrings.mjs smoke --android --sessions 2 --serial emulator-5554; two=$?; adb -s emulator-5554 logcat -d > smoke-dump/logcat.txt || true; adb -s emulator-5554 logcat -b events -d > smoke-dump/events.log || true; cp ~/.nostrings/android-broker.log smoke-dump/broker.log 2>/dev/null || true; exit $((one | two))
+            [ "$REPEAT" -ge 1 ] 2>/dev/null || REPEAT=1; one=0; i=0; while [ $i -lt $REPEAT ] && [ $one -eq 0 ]; do i=$((i+1)); echo "== one-session smoke, run $i of $REPEAT"; node bin/nostrings.mjs smoke --android --serial emulator-5554; one=$?; done; node bin/nostrings.mjs smoke --android --sessions 2 --serial emulator-5554; two=$?; adb -s emulator-5554 logcat -d > smoke-dump/logcat.txt || true; adb -s emulator-5554 logcat -b events -d > smoke-dump/events.log || true; cp ~/.nostrings/android-broker.log smoke-dump/broker.log 2>/dev/null || true; exit $((one | two))
       - name: Print what failing checks saw
         if: always()
         run: |
