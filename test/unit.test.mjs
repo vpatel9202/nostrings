@@ -1673,6 +1673,68 @@ test("Android AppFunctions: large payload numbers reach the device through a ses
   });
 });
 
+test("js_reset: the next session waits for the old one's device to close (Android hidden screens)", async () => {
+  const { Session } = await import("../src/session.mjs");
+  await withHome("nostrings-reset-drain-", async () => {
+    const events = [];
+    let made = 0;
+    const createDevice = () => {
+      const n = ++made;
+      return {
+        label: "Phone", info: null,
+        close() {
+          events.push(`close ${n}`);
+          return new Promise((resolve) => setTimeout(() => (events.push(`closed ${n}`), resolve()), 300));
+        },
+        async callAppFunction() { events.push(`call ${n}`); return {}; },
+      };
+    };
+    const session = new Session({ client: "unit", brokerOptions: { host: await fakeHost(), createDevice } });
+    const cell = `await ui.device().callAppFunction("com.example.notes", "createNote", {})`;
+    try {
+      assert.ok((await session.run(cell)).ok);
+      session.reset();
+      const result = await session.run(cell);
+      assert.ok(result.ok, JSON.stringify(result));
+      assert.deepEqual(events, ["call 1", "close 1", "closed 1", "call 2"]);
+    } finally {
+      session.reset();
+    }
+  });
+});
+
+test("Android: close() asks the server to close the session and waits for its reply", async () => {
+  const { AndroidBackend } = await import("../src/backends/android.mjs");
+  const fakeConn = ({ fail = false } = {}) => ({
+    written: [], destroyed: false,
+    write(line, cb) { this.written.push(JSON.parse(line)); cb(fail ? new Error("EPIPE") : undefined); },
+    destroy() { this.destroyed = true; },
+  });
+  const b = new AndroidBackend({ serial: "emulator-5554" });
+  const conn = fakeConn();
+  b.child = conn;
+  let settled = false;
+  const closing = b.close().then(() => (settled = true));
+  assert.equal(b.child, null);
+  assert.equal(conn.written[0].method, "_closeSession");
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(settled, false);
+  assert.equal(conn.destroyed, false, "dropped before the server closed the session");
+  b.pending.get(conn.written[0].id).resolve({});
+  await closing;
+  assert.equal(conn.destroyed, true);
+  assert.equal(b.pending.size, 0);
+
+  // A connection that cannot take the request is dropped at once.
+  const broken = fakeConn({ fail: true });
+  const b2 = new AndroidBackend({ serial: "emulator-5554" });
+  b2.child = broken;
+  await b2.close();
+  assert.equal(broken.destroyed, true);
+  // Not connected: nothing to wait for.
+  await new AndroidBackend({}).close();
+});
+
 test("Android AppFunctions: only app payloads are exempt from control number limits", async () => {
   await withHome("nostrings-function-controls-", async () => {
     const calls = [];

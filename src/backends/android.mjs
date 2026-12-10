@@ -208,6 +208,9 @@ export async function doctorChecks({ client = "nostrings doctor" } = {}) {
 }
 
 const BROKER_LOG = path.join(paths.home, "android-broker.log");
+// How long close() waits for the server to close this session's hidden
+// screens; a request still running in the session's lane holds it up.
+const CLOSE_WAIT_MS = 5000;
 const NOTIFICATIONS = "android:notifications"; // the approval key for reading the shade
 const APP_FUNCTIONS = "android:appfunctions"; // the approval key for listing app functions
 const PACKAGE_NAME = /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$/;
@@ -521,11 +524,37 @@ export class AndroidBackend extends EventEmitter {
     return parseAppFunctionResult(text);
   }
 
-  // Leaves the phone's broker; it closes this session's hidden screens.
+  // Leaves the phone's broker, which closes this session's hidden screens.
+  // The server is asked to do that first, and the promise settles once it
+  // has (or after CLOSE_WAIT_MS): a session started right after a reset
+  // must not find this one's copy of an app still open
+  // (open_in_other_session). Dropping the connection alone frees them too,
+  // but later, racing the next session's first request.
   close() {
     const conn = this.child;
     this.child = null;
     this.closing = true;
-    if (conn) conn.destroy();
+    if (!conn) return Promise.resolve();
+    return new Promise((resolve) => {
+      const id = this.nextId++;
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        this.pending.delete(id);
+        conn.destroy();
+        resolve();
+      };
+      const timer = setTimeout(finish, CLOSE_WAIT_MS);
+      this.pending.set(id, { resolve: finish, reject: finish, timer });
+      try {
+        conn.write(`${JSON.stringify({ id, method: "_closeSession", params: {} })}\n`, (error) => {
+          if (error) finish();
+        });
+      } catch {
+        finish();
+      }
+    });
   }
 }

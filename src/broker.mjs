@@ -1062,7 +1062,16 @@ export class Broker {
     this.kill();
   }
 
+  // Settles once every backend has finished closing (an Android session's
+  // hidden screens are freed on the phone); a new session waits for it.
+  get drained() {
+    return this.#drained;
+  }
+
+  #drained = Promise.resolve();
+
   #closeBackends() {
+    const closing = [];
     try {
       this.#leases.releaseAll();
     } catch {
@@ -1070,7 +1079,7 @@ export class Broker {
     }
     for (const device of this.#devices.values()) {
       try {
-        device.close?.();
+        closing.push(device.close?.());
       } catch {
         // already closed
       }
@@ -1083,6 +1092,7 @@ export class Broker {
     } catch {
       // already closed
     }
+    if (closing.some((c) => c)) this.#drained = Promise.allSettled([this.#drained, ...closing]).then(() => {});
   }
 
   // Ends the runner and drops the backends, and with them this session's

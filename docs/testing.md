@@ -229,7 +229,10 @@ the fixture's approval skipped (ask-first apps and a locked phone still ask):
     screen (it shows there for a moment, then `Back`).
 13. With the fixture open on the phone's screen, `getApp(name)` without the
     option returns to the hidden screen, and so does a new `getApp` after
-    `js_reset` (the copy nostrings opened on the phone is stopped).
+    `js_reset` (the copy nostrings opened on the phone is stopped). The new
+    session waits until the server has closed the old session's hidden
+    screens; before that wait it failed now and then with
+    `open_in_other_session` (API 35 and 36 in CI).
 14. On the hidden screen: the fixture's "Open on phone screen" button opens a
     second activity on display 0, and the next read raises
     `moved_to_phone_screen`.
