@@ -75,7 +75,7 @@ jobs:
           script: |
             mkdir -p smoke-dump
             adb -s emulator-5554 shell input keyevent 82 || true
-            one=0; i=0; while [ $i -lt $REPEAT ] && [ $one -eq 0 ]; do i=$((i+1)); echo "== one-session smoke, run $i of $REPEAT"; node bin/nostrings.mjs smoke --android --serial emulator-5554; one=$?; done; node bin/nostrings.mjs smoke --android --sessions 2 --serial emulator-5554; two=$?; adb -s emulator-5554 logcat -d > smoke-dump/logcat.txt || true; adb -s emulator-5554 logcat -b events -d > smoke-dump/events.log || true; exit $((one | two))
+            one=0; i=0; while [ $i -lt $REPEAT ] && [ $one -eq 0 ]; do i=$((i+1)); echo "== one-session smoke, run $i of $REPEAT"; node bin/nostrings.mjs smoke --android --serial emulator-5554; one=$?; done; node bin/nostrings.mjs smoke --android --sessions 2 --serial emulator-5554; two=$?; adb -s emulator-5554 logcat -d > smoke-dump/logcat.txt || true; adb -s emulator-5554 logcat -b events -d > smoke-dump/events.log || true; cp ~/.nostrings/android-broker.log smoke-dump/broker.log 2>/dev/null || true; exit $((one | two))
       - name: Print what failing checks saw
         if: always()
         run: |
@@ -83,7 +83,7 @@ jobs:
           for f in smoke-dump/*.txt; do [ "$(basename "$f")" = logcat.txt ] && continue; echo "== $f"; cat "$f"; done 2>/dev/null || true
           grep -iE "nostrings|chromium|cr_|webview" smoke-dump/logcat.txt | grep -iE "error|exception|fail" | tail -40 || true
           grep -iE "lmkd|lowmemory|kill|sandboxed_process|privileged_process|has died|Process .* died|renderer|freez" smoke-dump/logcat.txt | grep -viE "variations" | tail -60 || true
-          echo "== device broker log (server starts and stops)"; tail -40 ~/.nostrings/android-broker.log 2>/dev/null || true
+          echo "== device broker log (server starts and stops)"; tail -40 smoke-dump/broker.log 2>/dev/null || true
           echo "== input dispatch problems"; grep -E "InputDispatcher|InputManager" smoke-dump/logcat.txt | grep -iE "drop|inject|fail|no touch|not found|timed out" | tail -40 || true
           echo "== the fixture's activities and tasks (event log)"; grep -E "com\.nostrings\.fixture" smoke-dump/events.log | grep -E "wm_|am_" | tail -120 || true
           python3 - <<'PY' || true
