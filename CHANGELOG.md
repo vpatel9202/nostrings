@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- `app.choosePath` no longer throws `go_to_folder_failed` when Go to Folder
+  did close (bead ns-ltx; both panel checks in the 2026-12-10 `smoke
+  --macos` run). It told the field had closed by counting text fields in the
+  panel, but the panel lists file names as text fields, so going to a folder
+  with more files looked like the field was still there. It now finds the
+  field by the path typed into it and waits for that to go, falling back to
+  the count when the tree does not show the typed path. Unit tested with a
+  fake panel; not yet run on a Mac.
+
 - `app.dom` (macOS): read a Chromium or Electron app's web pages through
   DevTools when the accessibility tree is too thin: `targets()`,
   `query(selector)` (tag, text, attributes, value, visibility, rect),

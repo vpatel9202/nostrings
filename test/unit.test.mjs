@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
-import { App, choosePathTiming, effectFingerprint, filePanel, findWindow, pickWindow } from "../src/api.mjs";
+import { App, choosePathTiming, effectFingerprint, filePanel, findWindow, goToField, pickWindow } from "../src/api.mjs";
 import { diffTrees, formatTree, nodeRecord } from "../src/axformat.mjs";
 import { toImage, toScreen, viewFor } from "../src/geometry.mjs";
 import { parseChord, parseKeys } from "../src/keys.mjs";
@@ -257,13 +257,18 @@ test("a background Escape leaves focus alone without a menu, with one focused, o
 // A macOS app for choosePath: `stage` is what the window shows (none, an
 // alert sheet, an open or save panel), and Go to Folder opens and closes on
 // keys unless `goTo` says otherwise. Records every call.
-function panelApp({ stage = "save", goTo = "works", closes = true, readFails = false } = {}) {
+// `rows`: file names the list shows (as text fields, as macOS does) once the
+// panel has gone to a folder. `hideValue`: the Go to field reports no value.
+function panelApp({ stage = "save", goTo = "works", closes = true, readFails = false, rows = 0, hideValue = false } = {}) {
   const calls = [];
-  const state = { stage, goToOpen: false };
+  const state = { stage, goToOpen: false, went: false, goValue: "~/" };
+  const goField = (i, d) => ({ i, d, role: "AXTextField", ...(hideValue ? {} : { value: state.goValue }) });
+  const fileRows = (d) => (state.went ? Array.from({ length: rows }, (_, k) => ({ i: 20 + k, d, role: "AXTextField", value: `file-${k}.txt` })) : []);
   const panelNodes = () => {
     if (state.stage === "modal") {
       const nodes = [{ i: 0, d: 0, role: "AXWindow", subrole: "AXSystemDialog", title: "Open" }, { i: 1, d: 1, role: "AXBrowser" }];
-      if (state.goToOpen) nodes.push({ i: 2, d: 1, role: "AXSheet" }, { i: 3, d: 2, role: "AXTextField", value: "~/" });
+      nodes.push(...fileRows(2));
+      if (state.goToOpen) nodes.push({ i: 2, d: 1, role: "AXSheet" }, goField(3, 2));
       return nodes;
     }
     const base = [{ i: 0, d: 0, role: "AXWindow", subrole: "AXStandardWindow", title: "Doc", frame: [0, 0, 400, 300] }, { i: 1, d: 1, role: "AXTextArea", desc: "Body" }, { i: 9, d: 1, role: "AXOutline", desc: "Files in the document" }];
@@ -272,8 +277,8 @@ function panelApp({ stage = "save", goTo = "works", closes = true, readFails = f
     if (state.stage === "open" || state.stage === "save") {
       base.push({ i: 2, d: 1, role: "AXSheet" });
       if (state.stage === "save") base.push({ i: 3, d: 2, role: "AXTextField", desc: "Save As:", value: "fixture.txt" });
-      base.push({ i: 4, d: 2, role: "AXOutline", desc: "Sidebar" }, { i: 5, d: 2, role: "AXButton", title: "Cancel" });
-      if (state.goToOpen) base.push({ i: 6, d: 2, role: "AXSheet" }, { i: 7, d: 3, role: "AXTextField", value: "~/" });
+      base.push({ i: 4, d: 2, role: "AXOutline", desc: "Sidebar" }, ...fileRows(3), { i: 5, d: 2, role: "AXButton", title: "Cancel" });
+      if (state.goToOpen) base.push({ i: 6, d: 2, role: "AXSheet" }, goField(7, 3));
     }
     return base;
   };
@@ -293,13 +298,17 @@ function panelApp({ stage = "save", goTo = "works", closes = true, readFails = f
           if (readFails && state.goToOpen) throw Object.assign(new Error("helper gone"), { code: "helper_died" });
           return { window: { title: "Doc", windowId: 7 }, nodes: panelNodes() };
         }
-        if (method === "activate" || method === "setValue" || method === "type") return {};
+        if (method === "type") {
+          if (state.goToOpen) state.goValue = params.text;
+          return {};
+        }
+        if (method === "activate" || method === "setValue") return {};
         if (method === "isActive") return { active: true };
         if (method === "keys") {
           const keys = JSON.stringify(params.chords);
-          if (/"g"/.test(keys) && goTo !== "never") state.goToOpen = true;
+          if (/"g"/.test(keys) && goTo !== "never") { state.goToOpen = true; state.goValue = "~/"; }
           else if (/Return/.test(keys)) {
-            if (state.goToOpen) { if (goTo !== "stuck") state.goToOpen = false; }
+            if (state.goToOpen) { if (goTo !== "stuck") { state.goToOpen = false; state.went = true; } }
             else if (closes) state.stage = "none";
           }
           return {};
@@ -372,6 +381,37 @@ test("choosePath throws when Go to Folder never opens, stays open, or the panel 
   await assert.rejects(panelApp({ closes: false }).app.choosePath("/tmp/x.txt"), (e) => e.code === "file_panel_open");
   // A read that keeps failing is thrown, not taken as the field or panel closing.
   await assert.rejects(panelApp({ readFails: true }).app.choosePath("/tmp/x.txt"), (e) => e.code === "helper_died");
+});
+
+test("choosePath sees Go to Folder close when the new folder lists more files", async (t) => {
+  // macOS shows file names as text fields, so a folder with more files than
+  // the one the panel opened on has more fields after the Go to field closes.
+  const saved = { ...choosePathTiming };
+  Object.assign(choosePathTiming, { settle: 0, poll: 5, suggestions: 0, navigate: 0, goToOpen: 200, goToClose: 200, panelClose: 200 });
+  t.after(() => Object.assign(choosePathTiming, saved));
+  for (const stage of ["open", "save", "modal"]) {
+    const { app, state } = panelApp({ stage, rows: 5 });
+    await app.choosePath("/tmp/dir/pick-me.txt");
+    assert.equal(state.stage, "none", stage);
+  }
+  // A suffix of the typed path still matches; a file name in the list does not.
+  const panel = { inside: [{ role: "text field", value: "/private/tmp/dir/" }, { role: "text field", value: "dir" }] };
+  assert.equal(goToField(panel, "/tmp/dir").value, "/private/tmp/dir/");
+  assert.equal(goToField({ inside: [panel.inside[1]] }, "/tmp/dir"), undefined);
+  assert.equal(goToField({ inside: [{ role: "text field", label: "Save As:", value: "/tmp/dir" }] }, "/tmp/dir"), undefined);
+});
+
+test("choosePath still reports a stuck Go to Folder field, with or without its value", async (t) => {
+  const saved = { ...choosePathTiming };
+  Object.assign(choosePathTiming, { settle: 0, poll: 5, suggestions: 0, navigate: 0, goToOpen: 60, goToClose: 60, panelClose: 60 });
+  t.after(() => Object.assign(choosePathTiming, saved));
+  for (const hideValue of [false, true]) {
+    await assert.rejects(panelApp({ goTo: "stuck", rows: 5, hideValue }).app.choosePath("/nope/x.txt"), (e) => e.code === "go_to_folder_failed", `hideValue ${hideValue}`);
+  }
+  // With no value to go by, the field count is the fallback.
+  const { app, state } = panelApp({ stage: "open", hideValue: true });
+  await app.choosePath("/tmp/pick-me.txt");
+  assert.equal(state.stage, "none");
 });
 
 test("a silent read does not move the diff baseline", async () => {

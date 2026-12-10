@@ -228,6 +228,19 @@ export function goToCount(panel) {
   return (panel?.inside ?? []).filter((n) => n.role === "sheet" || n.role === "text field" || n.role === "combo box").length;
 }
 
+// The Go to Folder field in the panel, found by the path typed into it, or
+// undefined. Counting fields cannot tell when it closed: the panel's file
+// list shows each name as a text field, so going to a folder with more files
+// adds fields as the Go to field goes away. A value that ends with the path
+// still matches ("/private/var/..." for "/var/...", a trailing "/" added by
+// autocomplete); a file name in the list does not.
+export function goToField(panel, path) {
+  const strip = (s) => String(s ?? "").trim().replace(/\/+$/, "");
+  const want = strip(path);
+  if (!want) return undefined;
+  return (panel?.inside ?? []).find((n) => (n.role === "text field" || n.role === "combo box") && !isNameField(n) && strip(n.value).endsWith(want));
+}
+
 export class App {
   #ctx;
   #backend;
@@ -1524,8 +1537,13 @@ export class App {
       await this.#deliver("type", { text: go }, fg);
       // Return picks the highlighted suggestion; let the list catch up.
       await wait(t.suggestions);
+      // Find the field by what was typed into it, so its closing can be seen
+      // whatever the folder holds. If the tree does not show the typed path,
+      // fall back to the field count.
+      const typed = Boolean(goToField(await readPanel(), go));
       await this.#deliver("keys", { chords: parseKeys("Return") }, fg);
-      if (!(await poll((p) => p && goToCount(p) <= before, t.goToClose))) {
+      const closed = (p) => p && (typed ? !goToField(p, go) : goToCount(p) <= before);
+      if (!(await poll(closed, t.goToClose))) {
         const error = new Error(`app.choosePath(): the Go to Folder field is still open after Return, so the panel did not go to ${JSON.stringify(go)}. The folder may not exist. Press Escape to close the field.`);
         error.code = "go_to_folder_failed";
         withRetry(error);
