@@ -537,8 +537,11 @@ API 36 is no longer informational: every API 36 job from run 48448048233
 fixes above and in PR #98. The fixture's WebView renderer still crashes once
 per boot on that image (logcat `Renderer process (…) crash detected (code -1)`
 in run 48698933726), but the reload and the smoke's 20 s heading wait now
-cover it: "web content reads" passed in all 15. With that, bead ns-0bq.6
-(API 35 and 37 failures) is done: the workflow fails on any API.
+cover it: "web content reads" passed in all 15. The crash's cause is still
+unknown. With that, bead ns-0bq.6 (API 35 and 37 failures) meets its
+acceptance criteria and is queued for closing, and the workflow fails on any
+API. Emulator infrastructure failures (for example "emulator-5554 is not
+connected") now fail the workflow too; re-run those.
 
 ### Android support matrix
 
@@ -548,7 +551,7 @@ Android 14 (API 34); below that, sessions use the phone's own screen.
 | Device | Android (API) | Link | `smoke --android` | `--sessions 2` | Notes |
 |---|---|---|---|---|---|
 | Emulator `gb_api34` | 14 (34) | emulator | 23 of 23 | 14 of 14 | |
-| Emulator `gb_api35` | 15 (35) | emulator | 18 of 23 | 14 of 14 | Mac run 2026-11-24; the web typing and display-0 failures were fixed in PR #87, and the google_apis image passes every check in CI. Phone-screen launch did not reproduce in CI |
+| Emulator `gb_api35` | 15 (35) | emulator | 18 of 23 | 14 of 14 | Mac run 2026-11-24; the web typing and display-0 failures were fixed in PR #87, and the google_apis image passes every check in CI since PR #98. The 2026-11-24 launch-wait failure did not reproduce in CI; a `needs_approval` failure of the same check was fixed in PR #98 |
 | Emulator `gb_api36` | 16 (36) | emulator | 23 of 23 | 14 of 14 | the development target |
 | Emulator `Medium_Phone_API_37.0` | 17 (37) | emulator | 21 of 23 | 14 of 14 | Play Store image, heavy load after boot (Mac run 2026-11-24); the google_apis image passes every check in CI since PR #87 |
 | Galaxy S24 Ultra, One UI 9 | 17 (37) | wireless debugging | with the fix: 23, 22, 23 of 23 unlocked; locked: phone-screen checks fail | 12 of 12, also locked and dozing | USB not run |
