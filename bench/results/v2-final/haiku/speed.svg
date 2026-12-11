@@ -1,0 +1,190 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 1114" width="760" height="1114" role="img" aria-labelledby="t d">
+<title id="t">nostrings benchmark: speed</title>
+<desc id="d">Total tool and model time for nostrings, Anthropic toolset, run by nostrings, open-computer-use, agent-desktop, Peekaboo, then median seconds per task on passing runs. Full numbers are in summary.md.</desc>
+<style>
+  svg { --surface: #fcfcfb; --ink: #0b0b0b; --ink-2: #52514e; --grid: #e4e3df; --s0: #2a78d6; --s1: #eb6834; --s2: #1baf7a; --s3: #eda100; --s4: #e87ba4; --s5: #008300; --tool: #6250d6; --model: #e34948; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+  @media (prefers-color-scheme: dark) { svg { --surface: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7; --grid: #34332f; --s0: #3987e5; --s1: #d95926; --s2: #199e70; --s3: #c98500; --s4: #d55181; --s5: #008300; --tool: #9085e9; --model: #e66767; } }
+  .bg { fill: var(--surface); }
+  .title { fill: var(--ink); font-size: 13px; font-weight: 600; }
+  .label { fill: var(--ink); font-size: 12px; }
+  .value, .tick, .note { fill: var(--ink-2); font-size: 10.5px; }
+  .grid { stroke: var(--grid); stroke-width: 1; }
+  .axis { stroke: var(--ink-2); stroke-width: 1; }
+  .s0 { fill: var(--s0); } .s1 { fill: var(--s1); } .s2 { fill: var(--s2); } .s3 { fill: var(--s3); } .s4 { fill: var(--s4); } .s5 { fill: var(--s5); }
+  .tool { fill: var(--tool); } .model { fill: var(--model); }
+</style>
+<rect class="bg" width="760" height="1114" rx="8"/>
+<text class="title" x="230" y="22">Total time on the 5 tasks every setup passed</text>
+<rect class="tool" x="230" y="30" width="12" height="12" rx="3"/><text class="label" x="248" y="40">Tool time</text>
+<rect class="model" x="340" y="30" width="12" height="12" rx="3"/><text class="label" x="358" y="40">Model time</text>
+<line class="grid" x1="230" x2="230" y1="52" y2="162"/>
+<text class="tick" x="230" y="176" text-anchor="middle">0 s</text>
+<line class="grid" x1="325" x2="325" y1="52" y2="162"/>
+<text class="tick" x="325" y="176" text-anchor="middle">50 s</text>
+<line class="grid" x1="420" x2="420" y1="52" y2="162"/>
+<text class="tick" x="420" y="176" text-anchor="middle">100 s</text>
+<line class="grid" x1="515" x2="515" y1="52" y2="162"/>
+<text class="tick" x="515" y="176" text-anchor="middle">150 s</text>
+<line class="grid" x1="610" x2="610" y1="52" y2="162"/>
+<text class="tick" x="610" y="176" text-anchor="middle">200 s</text>
+<text class="label" x="220" y="66" text-anchor="end">nostrings</text>
+<rect class="tool" x="230" y="55" width="36.2767" height="13"><title>nostrings: tool time 19 s</title></rect>
+<path class="model" d="M268.2767,55 h35.45134999999999 a4,4 0 0 1 4,4 v5 a4,4 0 0 1 -4,4 h-35.45134999999999 z"><title>nostrings: model time 22 s</title></path>
+<text class="value" x="313.72805" y="66">73 s · tool 19 s</text>
+<text class="label" x="220" y="88" text-anchor="end">Peekaboo</text>
+<rect class="tool" x="230" y="77" width="68.14444999999999" height="13"><title>Peekaboo: tool time 36 s</title></rect>
+<path class="model" d="M300.14445,77 h103.21105000000001 a4,4 0 0 1 4,4 v5 a4,4 0 0 1 -4,4 h-103.21105000000001 z"><title>Peekaboo: model time 57 s</title></path>
+<text class="value" x="413.3555" y="88">143 s · tool 36 s</text>
+<text class="label" x="220" y="110" text-anchor="end">Anthropic toolset, run by nostrings</text>
+<rect class="tool" x="230" y="99" width="139.43435000000002" height="13"><title>Anthropic toolset, run by nostrings: tool time 73 s</title></rect>
+<path class="model" d="M371.43435,99 h167.3389 a4,4 0 0 1 4,4 v5 a4,4 0 0 1 -4,4 h-167.3389 z"><title>Anthropic toolset, run by nostrings: model time 91 s</title></path>
+<text class="value" x="548.77325" y="110">163 s · tool 73 s</text>
+<text class="label" x="220" y="132" text-anchor="end">open-computer-use</text>
+<rect class="tool" x="230" y="121" width="149.2089" height="13"><title>open-computer-use: tool time 79 s</title></rect>
+<path class="model" d="M381.20889999999997,121 h79.0611 a4,4 0 0 1 4,4 v5 a4,4 0 0 1 -4,4 h-79.0611 z"><title>open-computer-use: model time 45 s</title></path>
+<text class="value" x="470.27" y="132">177 s · tool 79 s</text>
+<text class="label" x="220" y="154" text-anchor="end">agent-desktop</text>
+<rect class="tool" x="230" y="143" width="109.3583" height="13"><title>agent-desktop: tool time 58 s</title></rect>
+<path class="model" d="M341.3583,143 h193.3955 a4,4 0 0 1 4,4 v5 a4,4 0 0 1 -4,4 h-193.3955 z"><title>agent-desktop: model time 105 s</title></path>
+<text class="value" x="544.7538" y="154">193 s · tool 58 s</text>
+<line class="axis" x1="230" x2="230" y1="52" y2="162"/>
+<rect class="s0" x="132" y="196" width="12" height="12" rx="3"/><text class="label" x="150" y="206">nostrings</text>
+<rect class="s1" x="422" y="196" width="12" height="12" rx="3"/><text class="label" x="440" y="206">Anthropic toolset, run by nostrings</text>
+<rect class="s2" x="132" y="216" width="12" height="12" rx="3"/><text class="label" x="150" y="226">open-computer-use</text>
+<rect class="s3" x="422" y="216" width="12" height="12" rx="3"/><text class="label" x="440" y="226">agent-desktop</text>
+<rect class="s4" x="132" y="236" width="12" height="12" rx="3"/><text class="label" x="150" y="246">Peekaboo</text>
+<text class="title" x="132" y="274">Median seconds per task, passing runs</text>
+<line class="grid" x1="132" x2="132" y1="288" y2="1068"/>
+<text class="tick" x="132" y="1082" text-anchor="middle">0 s</text>
+<line class="grid" x1="308" x2="308" y1="288" y2="1068"/>
+<text class="tick" x="308" y="1082" text-anchor="middle">50 s</text>
+<line class="grid" x1="484" x2="484" y1="288" y2="1068"/>
+<text class="tick" x="484" y="1082" text-anchor="middle">100 s</text>
+<line class="grid" x1="660" x2="660" y1="288" y2="1068"/>
+<text class="tick" x="660" y="1082" text-anchor="middle">150 s</text>
+<text class="label" x="122" y="318.5" text-anchor="end">calculator</text>
+<path class="s0" d="M132,288 h18.86063999999999 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-18.86063999999999 z"><title>calculator · nostrings: 6 s (6/6 passed)</title></path>
+<text class="value" x="158.86064" y="296">6 s</text>
+<path class="s1" d="M132,299 h66.14832000000001 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-66.14832000000001 z"><title>calculator · Anthropic toolset, run by nostrings: 20 s (6/6 passed)</title></path>
+<text class="value" x="206.14832" y="307">20 s</text>
+<path class="s2" d="M132,310 h109.74879999999999 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-109.74879999999999 z"><title>calculator · open-computer-use: 32 s (6/6 passed)</title></path>
+<text class="value" x="249.7488" y="318">32 s</text>
+<path class="s3" d="M132,321 h98.58864 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-98.58864 z"><title>calculator · agent-desktop: 29 s (6/6 passed)</title></path>
+<text class="value" x="238.58864" y="329">29 s</text>
+<path class="s4" d="M132,332 h70.41984 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-70.41984 z"><title>calculator · Peekaboo: 21 s (6/6 passed)</title></path>
+<text class="value" x="210.41984" y="340">21 s</text>
+<text class="label" x="122" y="383.5" text-anchor="end">textedit-edit</text>
+<path class="s0" d="M132,353 h36.20895999999999 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-36.20895999999999 z"><title>textedit-edit · nostrings: 11 s (5/6 passed)</title></path>
+<text class="value" x="176.20896" y="361">11 s · 5/6 passed</text>
+<path class="s1" d="M132,364 h28.908479999999997 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-28.908479999999997 z"><title>textedit-edit · Anthropic toolset, run by nostrings: 9 s (6/6 passed)</title></path>
+<text class="value" x="168.90848" y="372">9 s</text>
+<path class="s2" d="M132,375 h36.19664 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-36.19664 z"><title>textedit-edit · open-computer-use: 11 s (6/6 passed)</title></path>
+<text class="value" x="176.19664" y="383">11 s</text>
+<path class="s3" d="M132,386 h50.33824000000001 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-50.33824000000001 z"><title>textedit-edit · agent-desktop: 15 s (6/6 passed)</title></path>
+<text class="value" x="190.33824" y="394">15 s</text>
+<path class="s4" d="M132,397 h47.25296 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-47.25296 z"><title>textedit-edit · Peekaboo: 15 s (6/6 passed)</title></path>
+<text class="value" x="187.25296" y="405">15 s</text>
+<text class="label" x="122" y="448.5" text-anchor="end">finder-rename</text>
+<path class="s0" d="M132,418 h29.96624 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-29.96624 z"><title>finder-rename · nostrings: 10 s (6/6 passed)</title></path>
+<text class="value" x="169.96624" y="426">10 s</text>
+<path class="s1" d="M132,429 h90.18815999999998 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-90.18815999999998 z"><title>finder-rename · Anthropic toolset, run by nostrings: 27 s (4/6 passed)</title></path>
+<text class="value" x="230.18815999999998" y="437">27 s · 4/6 passed</text>
+<path class="s2" d="M132,440 h108.1824 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-108.1824 z"><title>finder-rename · open-computer-use: 32 s (3/6 passed)</title></path>
+<text class="value" x="248.1824" y="448">32 s · 3/6 passed</text>
+<text class="value" x="136" y="459">agent-desktop: no pass</text>
+<text class="value" x="136" y="470">Peekaboo: no pass</text>
+<text class="label" x="122" y="513.5" text-anchor="end">textedit-setting</text>
+<path class="s0" d="M132,483 h38.23472000000001 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-38.23472000000001 z"><title>textedit-setting · nostrings: 12 s (6/6 passed)</title></path>
+<text class="value" x="178.23472" y="491">12 s</text>
+<path class="s1" d="M132,494 h39.09712000000002 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-39.09712000000002 z"><title>textedit-setting · Anthropic toolset, run by nostrings: 12 s (6/6 passed)</title></path>
+<text class="value" x="179.09712000000002" y="502">12 s</text>
+<path class="s2" d="M132,505 h68.93088 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-68.93088 z"><title>textedit-setting · open-computer-use: 21 s (4/6 passed)</title></path>
+<text class="value" x="208.93088" y="513">21 s · 4/6 passed</text>
+<path class="s3" d="M132,516 h70.7824 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-70.7824 z"><title>textedit-setting · agent-desktop: 21 s (6/6 passed)</title></path>
+<text class="value" x="210.7824" y="524">21 s</text>
+<path class="s4" d="M132,527 h75.71744000000001 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-75.71744000000001 z"><title>textedit-setting · Peekaboo: 23 s (6/6 passed)</title></path>
+<text class="value" x="215.71744" y="535">23 s</text>
+<text class="label" x="122" y="578.5" text-anchor="end">form</text>
+<path class="s0" d="M132,548 h41.75648000000001 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-41.75648000000001 z"><title>form · nostrings: 13 s (6/6 passed)</title></path>
+<text class="value" x="181.75648" y="556">13 s</text>
+<text class="value" x="136" y="567">Anthropic toolset, run by nostrings: no pass</text>
+<path class="s2" d="M132,570 h66.77312 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-66.77312 z"><title>form · open-computer-use: 20 s (6/6 passed)</title></path>
+<text class="value" x="206.77312" y="578">20 s</text>
+<path class="s3" d="M132,581 h80.73344 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-80.73344 z"><title>form · agent-desktop: 24 s (6/6 passed)</title></path>
+<text class="value" x="220.73344" y="589">24 s</text>
+<path class="s4" d="M132,592 h67.43664000000001 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-67.43664000000001 z"><title>form · Peekaboo: 20 s (6/6 passed)</title></path>
+<text class="value" x="207.43664" y="600">20 s</text>
+<text class="label" x="122" y="643.5" text-anchor="end">canvas</text>
+<path class="s0" d="M132,613 h48.10480000000001 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-48.10480000000001 z"><title>canvas · nostrings: 15 s (6/6 passed)</title></path>
+<text class="value" x="188.1048" y="621">15 s</text>
+<text class="value" x="136" y="632">Anthropic toolset, run by nostrings: no pass</text>
+<text class="value" x="136" y="643">open-computer-use: no pass</text>
+<path class="s3" d="M132,646 h90.33952 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-90.33952 z"><title>canvas · agent-desktop: 27 s (5/6 passed)</title></path>
+<text class="value" x="230.33952" y="654">27 s · 5/6 passed</text>
+<path class="s4" d="M132,657 h45.52287999999999 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-45.52287999999999 z"><title>canvas · Peekaboo: 14 s (6/6 passed)</title></path>
+<text class="value" x="185.52288" y="665">14 s</text>
+<text class="label" x="122" y="708.5" text-anchor="end">form-repeat</text>
+<path class="s0" d="M132,678 h186.35104 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-186.35104 z"><title>form-repeat · nostrings: 54 s (2/6 passed)</title></path>
+<text class="value" x="326.35104" y="686">54 s · 2/6 passed</text>
+<text class="value" x="136" y="697">Anthropic toolset, run by nostrings: no pass</text>
+<path class="s2" d="M132,700 h296.35103999999995 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-296.35103999999995 z"><title>form-repeat · open-computer-use: 85 s (5/6 passed)</title></path>
+<text class="value" x="436.35103999999995" y="708">85 s · 5/6 passed</text>
+<path class="s3" d="M132,711 h369.88384 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-369.88384 z"><title>form-repeat · agent-desktop: 106 s (6/6 passed)</title></path>
+<text class="value" x="509.88384" y="719">106 s</text>
+<path class="s4" d="M132,722 h241.09584 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-241.09584 z"><title>form-repeat · Peekaboo: 70 s (2/6 passed)</title></path>
+<text class="value" x="381.09584" y="730">70 s · 2/6 passed</text>
+<text class="label" x="122" y="773.5" text-anchor="end">bulk-entry</text>
+<path class="s0" d="M132,743 h144.20608000000004 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-144.20608000000004 z"><title>bulk-entry · nostrings: 42 s (3/6 passed)</title></path>
+<text class="value" x="284.20608000000004" y="751">42 s · 3/6 passed</text>
+<text class="value" x="136" y="762">Anthropic toolset, run by nostrings: no pass</text>
+<path class="s2" d="M132,765 h493.09616000000005 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-493.09616000000005 z"><title>bulk-entry · open-computer-use: 141 s (6/6 passed)</title></path>
+<text class="value" x="633.09616" y="773">141 s</text>
+<path class="s3" d="M132,776 h379.04991999999993 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-379.04991999999993 z"><title>bulk-entry · agent-desktop: 109 s (6/6 passed)</title></path>
+<text class="value" x="519.0499199999999" y="784">109 s</text>
+<path class="s4" d="M132,787 h310.94496 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-310.94496 z"><title>bulk-entry · Peekaboo: 89 s (4/6 passed)</title></path>
+<text class="value" x="450.94496" y="795">89 s · 4/6 passed</text>
+<text class="label" x="122" y="838.5" text-anchor="end">large-table</text>
+<path class="s0" d="M132,808 h61.68144000000001 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-61.68144000000001 z"><title>large-table · nostrings: 19 s (6/6 passed)</title></path>
+<text class="value" x="201.68144" y="816">19 s</text>
+<path class="s1" d="M132,819 h337.41184000000004 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-337.41184000000004 z"><title>large-table · Anthropic toolset, run by nostrings: 97 s (5/6 passed)</title></path>
+<text class="value" x="477.41184000000004" y="827">97 s · 5/6 passed</text>
+<path class="s2" d="M132,830 h279.40224 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-279.40224 z"><title>large-table · open-computer-use: 81 s (6/6 passed)</title></path>
+<text class="value" x="419.40224" y="838">81 s</text>
+<path class="s3" d="M132,841 h239.56639999999993 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-239.56639999999993 z"><title>large-table · agent-desktop: 69 s (6/6 passed)</title></path>
+<text class="value" x="379.56639999999993" y="849">69 s</text>
+<path class="s4" d="M132,852 h179.92880000000002 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-179.92880000000002 z"><title>large-table · Peekaboo: 52 s (6/6 passed)</title></path>
+<text class="value" x="319.9288" y="860">52 s</text>
+<text class="label" x="122" y="903.5" text-anchor="end">remote-desktop</text>
+<path class="s0" d="M132,873 h82.48111999999998 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-82.48111999999998 z"><title>remote-desktop · nostrings: 25 s (6/6 passed)</title></path>
+<text class="value" x="222.48111999999998" y="881">25 s</text>
+<path class="s1" d="M132,884 h83.06543999999997 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-83.06543999999997 z"><title>remote-desktop · Anthropic toolset, run by nostrings: 25 s (4/6 passed)</title></path>
+<text class="value" x="223.06543999999997" y="892">25 s · 4/6 passed</text>
+<path class="s2" d="M132,895 h107.73008000000002 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-107.73008000000002 z"><title>remote-desktop · open-computer-use: 32 s (6/6 passed)</title></path>
+<text class="value" x="247.73008000000002" y="903">32 s</text>
+<path class="s3" d="M132,906 h201.16672 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-201.16672 z"><title>remote-desktop · agent-desktop: 58 s (5/6 passed)</title></path>
+<text class="value" x="341.16672" y="914">58 s · 5/6 passed</text>
+<path class="s4" d="M132,917 h110.52319999999997 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-110.52319999999997 z"><title>remote-desktop · Peekaboo: 33 s (6/6 passed)</title></path>
+<text class="value" x="250.52319999999997" y="925">33 s</text>
+<text class="label" x="122" y="968.5" text-anchor="end">signup-recovery</text>
+<path class="s0" d="M132,938 h81.12416000000002 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-81.12416000000002 z"><title>signup-recovery · nostrings: 24 s (6/6 passed)</title></path>
+<text class="value" x="221.12416000000002" y="946">24 s</text>
+<text class="value" x="136" y="957">Anthropic toolset, run by nostrings: no pass</text>
+<path class="s2" d="M132,960 h80.6736 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-80.6736 z"><title>signup-recovery · open-computer-use: 24 s (6/6 passed)</title></path>
+<text class="value" x="220.6736" y="968">24 s</text>
+<path class="s3" d="M132,971 h101.48736 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-101.48736 z"><title>signup-recovery · agent-desktop: 30 s (5/6 passed)</title></path>
+<text class="value" x="241.48736" y="979">30 s · 5/6 passed</text>
+<path class="s4" d="M132,982 h109.168 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-109.168 z"><title>signup-recovery · Peekaboo: 32 s (6/6 passed)</title></path>
+<text class="value" x="249.168" y="990">32 s</text>
+<text class="label" x="122" y="1033.5" text-anchor="end">coexistence</text>
+<path class="s0" d="M132,1003 h26.49376000000001 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-26.49376000000001 z"><title>coexistence · nostrings: 9 s (6/6 passed)</title></path>
+<text class="value" x="166.49376" y="1011">9 s</text>
+<text class="value" x="136" y="1022">Anthropic toolset, run by nostrings: no pass</text>
+<path class="s2" d="M132,1025 h39.25727999999998 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-39.25727999999998 z"><title>coexistence · open-computer-use: 12 s (5/6 passed)</title></path>
+<text class="value" x="179.25727999999998" y="1033">12 s · 5/6 passed</text>
+<path class="s3" d="M132,1036 h55.38592 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-55.38592 z"><title>coexistence · agent-desktop: 17 s (6/6 passed)</title></path>
+<text class="value" x="195.38592" y="1044">17 s</text>
+<path class="s4" d="M132,1047 h50.54239999999999 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-50.54239999999999 z"><title>coexistence · Peekaboo: 15 s (6/6 passed)</title></path>
+<text class="value" x="190.5424" y="1055">15 s</text>
+<line class="axis" x1="132" x2="132" y1="288" y2="1068"/>
+<text class="note" x="132" y="1104">360 runs · claude-haiku-5-5 (effort low, subscription), claude-haiku-5-5 (effort low, api), claude-haiku-5-5 (effort medium, subscription), claude-haiku-5-5 (effort medium, api), claude-haiku-5-5 (effort high, subscription), claude-haiku-5-5 (effort high, api) · passing runs only, so a fast failure does not count as fast</text>
+</svg>

@@ -6,8 +6,11 @@ are raw JSON lines in `results/raw/`, one per run.
 
 This folder is not part of the published package.
 
-> Latest results: [results/v2/summary.md](results/v2/summary.md), with caveats at
-> the top, and [results/v2/transcripts.tar.gz](results/v2/transcripts.tar.gz), the
+> Latest results: [results/v2-final/summary.md](results/v2-final/summary.md)
+> (Sonnet 5.5) and [results/v2-final/haiku/summary.md](results/v2-final/haiku/summary.md)
+> (Haiku 5.5, three efforts), 2026-12-10 and 11, with caveats at the top; runs
+> left out are in `results/v2-final/excluded/`. Earlier: [results/v2/summary.md](results/v2/summary.md)
+> (2026-11-03) and [results/v2/transcripts.tar.gz](results/v2/transcripts.tar.gz), the
 > transcripts of those runs plus the 12 superseded Peekaboo runs. App and process
 > names outside the test, and the home folder name, are redacted.
 

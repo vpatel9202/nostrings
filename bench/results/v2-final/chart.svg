@@ -31,10 +31,10 @@
 <line class="grid" x1="660" x2="660" y1="108" y2="888"/>
 <text class="tick" x="660" y="902" text-anchor="middle">40</text>
 <text class="label" x="122" y="138.5" text-anchor="end">calculator</text>
-<path class="s0" d="M132,108 h35.599999999999994 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-35.599999999999994 z"><title>calculator · nostrings: 3 (3/3 passed)</title></path>
-<text class="value" x="175.6" y="116">3</text>
-<path class="s1" d="M132,119 h88.39999999999998 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-88.39999999999998 z"><title>calculator · Anthropic toolset, run by nostrings: 7 (3/3 passed)</title></path>
-<text class="value" x="228.39999999999998" y="127">7</text>
+<path class="s0" d="M132,108 h22.400000000000006 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-22.400000000000006 z"><title>calculator · nostrings: 2 (3/3 passed)</title></path>
+<text class="value" x="162.4" y="116">2</text>
+<path class="s1" d="M132,119 h35.599999999999994 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-35.599999999999994 z"><title>calculator · Anthropic toolset, run by nostrings: 3 (3/3 passed)</title></path>
+<text class="value" x="175.6" y="127">3</text>
 <path class="s2" d="M132,130 h48.80000000000001 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-48.80000000000001 z"><title>calculator · open-computer-use: 4 (3/3 passed)</title></path>
 <text class="value" x="188.8" y="138">4</text>
 <path class="s3" d="M132,141 h48.80000000000001 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-48.80000000000001 z"><title>calculator · agent-desktop: 4 (3/3 passed)</title></path>
@@ -130,8 +130,8 @@
 <path class="s4" d="M132,672 h114.80000000000001 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-114.80000000000001 z"><title>large-table · Peekaboo: 9 (3/3 passed)</title></path>
 <text class="value" x="254.8" y="680">9</text>
 <text class="label" x="122" y="723.5" text-anchor="end">remote-desktop</text>
-<path class="s0" d="M132,693 h88.39999999999998 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-88.39999999999998 z"><title>remote-desktop · nostrings: 7 (3/3 passed)</title></path>
-<text class="value" x="228.39999999999998" y="701">7</text>
+<path class="s0" d="M132,693 h75.19999999999999 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-75.19999999999999 z"><title>remote-desktop · nostrings: 6 (3/3 passed)</title></path>
+<text class="value" x="215.2" y="701">6</text>
 <path class="s1" d="M132,704 h75.19999999999999 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-75.19999999999999 z"><title>remote-desktop · Anthropic toolset, run by nostrings: 6 (3/3 passed)</title></path>
 <text class="value" x="215.2" y="712">6</text>
 <path class="s2" d="M132,715 h194 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-194 z"><title>remote-desktop · open-computer-use: 15 (3/3 passed)</title></path>
@@ -175,10 +175,10 @@
 <line class="grid" x1="660" x2="660" y1="954" y2="1734"/>
 <text class="tick" x="660" y="1748" text-anchor="middle">$0.8</text>
 <text class="label" x="122" y="984.5" text-anchor="end">calculator</text>
-<path class="s0" d="M132,954 h3.788000000000011 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-3.788000000000011 z"><title>calculator · nostrings: $0.012 (3/3 passed)</title></path>
-<text class="value" x="143.788" y="962">$0.012</text>
-<path class="s1" d="M132,965 h26.822000000000003 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-26.822000000000003 z"><title>calculator · Anthropic toolset, run by nostrings: $0.047 (3/3 passed)</title></path>
-<text class="value" x="166.822" y="973">$0.047</text>
+<path class="s0" d="M132,954 h1.5440000000000111 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-1.5440000000000111 z"><title>calculator · nostrings: $0.008 (3/3 passed)</title></path>
+<text class="value" x="141.544" y="962">$0.008</text>
+<path class="s1" d="M132,965 h0.22399999999998954 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-0.22399999999998954 z"><title>calculator · Anthropic toolset, run by nostrings: $0.006 (3/3 passed)</title></path>
+<text class="value" x="140.224" y="973">$0.006</text>
 <path class="s2" d="M132,976 h43.71799999999999 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-43.71799999999999 z"><title>calculator · open-computer-use: $0.072 (3/3 passed)</title></path>
 <text class="value" x="183.718" y="984">$0.072</text>
 <path class="s3" d="M132,987 h26.689999999999998 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-26.689999999999998 z"><title>calculator · agent-desktop: $0.046 (3/3 passed)</title></path>
@@ -241,8 +241,8 @@
 <path class="s4" d="M132,1323 h29.066000000000003 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-29.066000000000003 z"><title>canvas · Peekaboo: $0.050 (3/3 passed)</title></path>
 <text class="value" x="169.066" y="1331">$0.050</text>
 <text class="label" x="122" y="1374.5" text-anchor="end">form-repeat</text>
-<path class="s0" d="M132,1344 h29.066000000000003 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-29.066000000000003 z"><title>form-repeat · nostrings: $0.050 (3/3 passed)</title></path>
-<text class="value" x="169.066" y="1352">$0.050</text>
+<path class="s0" d="M132,1344 h29.99000000000001 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-29.99000000000001 z"><title>form-repeat · nostrings: $0.051 (3/3 passed)</title></path>
+<text class="value" x="169.99" y="1352">$0.051</text>
 <path class="s1" d="M132,1355 h50.120000000000005 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-50.120000000000005 z"><title>form-repeat · Anthropic toolset, run by nostrings: $0.082 (3/3 passed)</title></path>
 <text class="value" x="190.12" y="1363">$0.082</text>
 <path class="s2" d="M132,1366 h159.812 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-159.812 z"><title>form-repeat · open-computer-use: $0.25 (3/3 passed)</title></path>
@@ -274,8 +274,8 @@
 <path class="s4" d="M132,1518 h207.52999999999997 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-207.52999999999997 z"><title>large-table · Peekaboo: $0.32 (3/3 passed)</title></path>
 <text class="value" x="347.53" y="1526">$0.32</text>
 <text class="label" x="122" y="1569.5" text-anchor="end">remote-desktop</text>
-<path class="s0" d="M132,1539 h61.73599999999999 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-61.73599999999999 z"><title>remote-desktop · nostrings: $0.100 (3/3 passed)</title></path>
-<text class="value" x="201.736" y="1547">$0.100</text>
+<path class="s0" d="M132,1539 h57.31399999999999 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-57.31399999999999 z"><title>remote-desktop · nostrings: $0.093 (3/3 passed)</title></path>
+<text class="value" x="197.314" y="1547">$0.093</text>
 <path class="s1" d="M132,1550 h30.122000000000014 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-30.122000000000014 z"><title>remote-desktop · Anthropic toolset, run by nostrings: $0.052 (3/3 passed)</title></path>
 <text class="value" x="170.122" y="1558">$0.052</text>
 <path class="s2" d="M132,1561 h98.95999999999998 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-98.95999999999998 z"><title>remote-desktop · open-computer-use: $0.16 (3/3 passed)</title></path>

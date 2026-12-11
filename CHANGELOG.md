@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- README benchmark: new numbers from the 2026-12-10/11 run (nostrings 0.7.0,
+  Sonnet 5.5 on five setups, plus a Haiku 5.5 effort sweep). Codex `cua_repl`
+  is out of this run (its service failed to start). Bench harness: the oracle
+  session takes no app lease (it made nostrings wait out `app_in_use`), and
+  `report.mjs` gains `--transport all` and `--latest-wins`. Broker takes a
+  host-side `leaseSeconds` override (internal).
 - `app.dom` (macOS): read a Chromium or Electron app's web pages through
   DevTools when the accessibility tree is too thin: `targets()`,
   `query(selector)` (tag, text, attributes, value, visibility, rect),

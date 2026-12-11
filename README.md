@@ -84,9 +84,10 @@ await clock.getAXState();
 - **Saved scripts.** Once a task works, the agent saves it, and you rerun it
   by name with no model at all: `nostrings script calc expr=1234*5678`.
 
-In an [author-run test](#benchmark) of six setups on 12 macOS tasks,
-nostrings had the lowest total cost, $0.57 against $1.41 to $5.67, the fewest
-round trips, and the most passes. Read the caveats before quoting it.
+In an [author-run test](#benchmark) of five setups on 12 macOS tasks with
+Claude Sonnet 5.5, nostrings passed 36 of 36 runs at the lowest total cost,
+$1.01 against $1.77 to $8.01, with the fewest round trips and 5 screenshots
+against 60 to 657. Read the caveats before quoting it.
 
 ## Quickstart
 
@@ -157,50 +158,63 @@ share, and they never run unless called. See [examples/](examples/README.md).
 
 ## Benchmark
 
-Twelve macOS tasks, six setups, two runs each, 2026-11-03. Same model (Claude
-Sonnet 5.5, medium effort), prompt, and agent loop for every setup; only the
-tool changes. Task prompts name no tool, and a separate check that doesn't use
-the tool under test decides each result.
+Twelve macOS tasks, five setups, three runs each, 2026-12-10 and 11, nostrings
+0.7.0. Same model (Claude Sonnet 5.5, medium effort), prompt, and agent loop
+for every setup; only the tool changes. Task prompts name no tool, and a
+separate check that doesn't use the tool under test decides each result.
 
 | Setup | Passed | Round trips | Images returned | Cost at list price |
 |---|---|---|---|---|
-| nostrings | 24/24 | 128 | 21 | $0.57 |
-| Codex `cua_repl`, driven by Claude | 20/24 | 166 | 30 | $1.41 |
-| Anthropic toolset, run by nostrings | 22/24 | 187 | 179 | $1.65 |
-| agent-desktop | 22/24 | 204 | 22 | $2.32 |
-| open-computer-use | 21/24 | 244 | 385 | $2.76 |
-| Peekaboo | 20/24 | 359 | 183 | $5.67 |
+| nostrings | 36/36 | 195 | 5 | $1.01 |
+| Anthropic toolset, run by nostrings | 33/36 | 218 | 201 | $1.77 |
+| agent-desktop | 36/36 | 352 | 60 | $3.90 |
+| open-computer-use | 30/36 | 378 | 657 | $4.81 |
+| Peekaboo | 35/36 | 454 | 207 | $8.01 |
 
-![Median round trips and cost per task for each setup](bench/results/v2/chart.svg)
+![Median round trips and cost per task for each setup](bench/results/v2-final/chart.svg)
 
-**Where nostrings did not win.** It was not cheapest on `finder-rename`
-($0.061 against $0.041 for Codex `cua_repl`). It did not have the fewest round
-trips on 3 of the 12 tasks, or the fastest time on 3 of the 12. On
-`remote-desktop` it took 36 seconds against 22 and 23 for two others.
+With Claude Haiku 5.5 (two runs per task at low, medium and high effort),
+nostrings passed 22, 20 and 23 of 24, the most or tied for the most at each
+effort, and the Anthropic toolset passed 8 to 12 of 24.
+[Haiku results](bench/results/v2-final/haiku/summary.md).
+
+**Where nostrings did not win.** With Sonnet it was not cheapest on
+`calculator` ($0.008 against $0.006) or `remote-desktop` ($0.093 against
+$0.052); the Anthropic toolset was. It did not have the fewest round trips on
+4 of the 12 tasks, and was not the fastest on 7: the Anthropic toolset was
+faster on six of those, and on `remote-desktop` it took 15 seconds against
+nostrings's 35. agent-desktop also passed 36 of 36.
 
 <details>
 <summary><b>How much to trust this</b></summary>
 
-- I wrote the tasks and ran the test, on one Mac, in one sitting. Several tasks
+- I wrote the tasks and ran the test, on one Mac. Several tasks
   (`bulk-entry`, `remote-desktop`, `coexistence`) were designed around things
   nostrings set out to do.
-- With two runs per task, pass counts mean little: 24/24 against 20/24 is not
-  statistically significant. The cost gap is the sturdier result, because it
-  holds task by task: nostrings cost less than each other setup on at least 11
-  of 12 tasks.
-- The version tested is 0.3.0, when the project was called glovebox. Result
-  files say 0.2.0, because the version had not been bumped yet. Android was
-  not part of the test.
+- With three runs per task, pass counts mean little: 36/36 has a 95% interval
+  of 90 to 100%, and so do the runners-up. The cost gap is the sturdier result,
+  because it holds task by task: nostrings cost less than agent-desktop,
+  open-computer-use and Peekaboo on all 12 tasks, and less than the Anthropic
+  toolset on 10.
+- The Anthropic toolset only runs on the API, so its cost is real. The other
+  setups ran on a Claude subscription and their cost is an estimate at API
+  list prices; that transport adds about 1,100 prompt tokens per request, which
+  counts slightly against them.
+- A harness bug made nostrings and the Anthropic toolset wait about a minute on
+  two tasks; those cells were rerun after the fix, and the table uses the
+  reruns. A mouse-jiggler app was running during the test, which may have
+  disturbed the setups that click with the real pointer.
 - "Anthropic toolset" is Anthropic's API computer-use toolset, executed through
-  nostrings's foreground route. It failed `coexistence` because of that route,
-  so that result doesn't describe a shipping product. "Codex `cua_repl`" measures
-  the tool shape under Claude, not Codex with its own model.
-- Peekaboo's first pass was rerun with foreground input allowed, which helped
-  it. Its two `bulk-entry` failures were my $0.75 per-run budget cap stopping
-  the run. agent-desktop ran through its CLI, not its MCP mode.
-- Claude Code's built-in computer use was not in the test.
+  nostrings's foreground route. It failed `coexistence` all three times because
+  of that route, so that result doesn't describe a shipping product.
+- Codex computer use (`cua_repl`) was in the 2026-11-03 run but not this one:
+  its service failed to start in every run. agent-desktop ran through its CLI,
+  not its MCP mode. Claude Code's built-in computer use was not in the test.
+  Android was not part of the test.
 
 Method, per-task numbers, and raw results: [bench/](bench/README.md) and
+[bench/results/v2-final/summary.md](bench/results/v2-final/summary.md), with
+caveats at the top. The earlier 2026-11-03 run, with Codex:
 [bench/results/v2/summary.md](bench/results/v2/summary.md).
 
 </details>
