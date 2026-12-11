@@ -59,8 +59,11 @@ export function sideDoors(turns) {
 // nothing about the tool. codex-cu: every `cua` call fails this way when
 // cua_repl can't reach Codex Computer Use (bead ns-008). Such a run is
 // infrastructure, not a failed task.
+// `errors` match the failure; `worked` matches the input of a call that
+// reached the tool itself, so a run where such a call succeeded recovered and
+// is scored as usual.
 const SETUP_FAILURES = {
-  "codex-cu": [/native pipe startup failed/i],
+  "codex-cu": { errors: [/native pipe startup failed/i], worked: /\bcua\./ },
 };
 
 // Calls that only restart the tool's session. They can succeed while every
@@ -68,10 +71,15 @@ const SETUP_FAILURES = {
 const RESET_TOOLS = new Set(["js_reset"]);
 
 // The first errored call whose output matches a known setup failure for this
-// setup, as a short message; null when there is none.
+// setup, as a short message; null when there is none, or when a later call
+// reached the tool and succeeded.
 export function setupFailure(setupName, turns) {
-  const patterns = SETUP_FAILURES[setupName] ?? [];
-  for (const call of turns.flatMap((t) => t.calls)) {
+  const known = SETUP_FAILURES[setupName];
+  if (!known) return null;
+  const calls = turns.flatMap((t) => t.calls);
+  if (calls.some((c) => !c.error && !RESET_TOOLS.has(c.name) && known.worked.test(JSON.stringify(c.input ?? {})))) return null;
+  const patterns = known.errors;
+  for (const call of calls) {
     if (!call.error) continue;
     const text = String(call.text ?? "");
     const hit = patterns.find((re) => re.test(text));
@@ -128,7 +136,9 @@ export function summarize(setupName, task, agent) {
 export function brokenSetup(streaks, setupName, record) {
   const bump = (map, hit) => map.set(setupName, hit ? (map.get(setupName) ?? 0) + 1 : 0).get(setupName);
   const infra = bump(streaks.infra, record.infra);
-  const broken = bump(streaks.broken, !record.infra && record.allCallsFailed);
+  // An infrastructure run (an API blip, say) neither extends nor breaks a run
+  // of every-call-failed records.
+  const broken = record.infra ? (streaks.broken.get(setupName) ?? 0) : bump(streaks.broken, record.allCallsFailed);
   if (infra >= 3) return "infrastructure";
   if (broken >= 3) return "every tool call";
   return null;

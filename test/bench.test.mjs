@@ -195,6 +195,12 @@ test("codex-cu's native pipe error is a setup failure, not a task failure", () =
   assert.equal(setupFailure("nostrings", pipeRun), null);
   assert.equal(setupFailure("codex-cu", [{ calls: [call("js", false, PIPE)] }]), null);
   assert.equal(setupFailure("codex-cu", [{ calls: [call("js", true, "TypeError: x is undefined")] }]), null);
+  // A js call that never touched cua can succeed without the service.
+  const plain = { ...call("js", false, "2"), input: { code: "1 + 1" } };
+  assert.match(setupFailure("codex-cu", [...pipeRun, { calls: [plain] }]), /did not start/);
+  // The pipe came up after a reset and a cua call worked: a real run.
+  const recovered = { ...call("js", false, "ok"), input: { code: "await cua.getApp('Calculator')" } };
+  assert.equal(setupFailure("codex-cu", [...pipeRun, { calls: [recovered] }]), null);
 });
 
 test("a reset that succeeds doesn't hide that every real call failed", () => {
@@ -225,4 +231,10 @@ test("a setup stops after three infrastructure runs in a row, retries included",
   brokenSetup(u, "cu", allFailed);
   brokenSetup(u, "cu", allFailed);
   assert.equal(brokenSetup(u, "cu", allFailed), "every tool call");
+  // An infrastructure blip between them doesn't restart the count.
+  const v = fresh();
+  brokenSetup(v, "cu", allFailed);
+  brokenSetup(v, "cu", allFailed);
+  brokenSetup(v, "cu", infra);
+  assert.equal(brokenSetup(v, "cu", allFailed), "every tool call");
 });

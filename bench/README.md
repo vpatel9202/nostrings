@@ -239,10 +239,10 @@ Spend and restarts:
   left out of the report. The known setup errors are listed in
   `bench/lib/metrics.mjs` (`SETUP_FAILURES`); today that is codex-cu's
   "Sky Computer Use native pipe startup failed", which a failed run names in
-  `error`. Three infrastructure runs in a row for one setup (a retry counts
+  `error` (unless a later `cua` call succeeded, so the setup recovered). Three infrastructure runs in a row for one setup (a retry counts
   as a run), or three runs where every tool call errored (`js_reset` calls
-  not counted), stop the file. Unit-tested on the 2026-12-11 codex-cu
-  failure; not yet seen stopping a live run.
+  not counted), stop the file. Unit-tested on synthetic runs shaped
+  like the 2026-12-11 codex-cu failure; not yet seen stopping a live run.
 - Ctrl-C restores your settings; resume picks up where it stopped.
 - `node bench/usage.mjs` checks the records against Anthropic's own usage
   data. It needs an Admin API key in `bench/.env` as `ANTHROPIC_ADMIN_KEY`.
