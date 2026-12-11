@@ -288,10 +288,31 @@ export async function runAndroidSmoke({ serial, keep = false } = {}) {
   const before = await watch();
   // The fixture is ours: skip its dialog. Ask-first apps and a locked phone still ask.
   const mcp = client({ ...process.env, NOSTRINGS_APPROVAL: "allow-all" });
-  // Runs `code` and parses the JSON its last line prints.
+  // On an emulator in CI: the first failing cell also saves where the
+  // fixture's activities and windows were right then (display, task, state),
+  // so a flake that leaves the hidden screen can be traced from the job log.
+  let snapped = false;
+  const snapshot = async (why) => {
+    if (snapped || !emulator || !process.env.NOSTRINGS_SMOKE_DUMP) return;
+    snapped = true;
+    const wanted = /Display #|displayId=|Task\{|Task id|ActivityRecord\{|Resumed|mFocused|visible=|state=|finishing/;
+    const activities = (await adb(["-s", transport, "shell", "dumpsys", "activity", "activities"]).catch((e) => e.message)).split("\n").filter((l) => wanted.test(l));
+    const windows = (await adb(["-s", transport, "shell", "dumpsys", "window", "displays"]).catch((e) => e.message)).split("\n").filter((l) => /Display:|mDisplayId|Window\{|mCurrentFocus|mFocusedApp|isVisible|mHasSurface/.test(l));
+    const displays = await adb(["-s", transport, "shell", "dumpsys", "display"]).catch((e) => e.message);
+    const virtual = displays.split("\n").filter((l) => /mDisplayId|nostrings:|mBaseDisplayInfo.*nostrings|state ON|state OFF/.test(l)).slice(0, 40);
+    dump("first-failure-state.txt", [`after: ${why}`, "== activities", ...activities.slice(0, 200), "== windows", ...windows.slice(0, 120), "== displays", ...virtual].join("\n") + "\n");
+  };
+  // Runs `code` and parses the JSON its last line prints. An error keeps both
+  // its message (the line above the last) and its last line (code and hint).
   const run = async (code) => {
     const reply = await mcp.js(code);
-    if (reply.isError) return { error: reply.text.trim().split("\n").at(-1) };
+    if (reply.isError) {
+      const lines = reply.text.trim().split("\n").filter((l) => l.trim() && !/^nostrings (warning|note)/.test(l));
+      const last = lines.at(-1) ?? "error";
+      const error = lines.length > 1 && /^\[\w+\] retry:/.test(last) ? `${last} (${lines.at(-2).trim().slice(0, 300)})` : last;
+      await snapshot(error);
+      return { error };
+    }
     try {
       return { ...JSON.parse(reply.text.trim().split("\n").at(-1)), images: reply.images.length };
     } catch {
@@ -413,6 +434,14 @@ JSON.stringify({ row0: /button "Row 0"/.test(t), first: t.match(/button "(Row \\
       step("the list's line counts all 200 rows, not only those on screen", /\(200 rows\b/.test(listLine.line ?? ""), listLine.error ?? listLine.line);
     }
 
+    // An intent naming another app's activity: refused before it reaches the
+    // phone (the approval covers the fixture only), so nothing opens.
+    const other = await run(`
+let code = null;
+try { await fx.open({ component: "com.android.settings/.Settings" }); } catch (e) { code = e.code; }
+JSON.stringify({ code, here: /text field/.test(await tree()) });`);
+    step("app.open refuses an intent for another app", other.code === "bad_request" && other.here === true, other.error ?? `code ${other.code}, fixture still read: ${other.here}`);
+
     const shot = await run(`
 const img = await fx.getScreenshot({ format: "png" });
 // A blank or one-color frame would mean nothing was captured: count distinct
@@ -431,6 +460,15 @@ for (let i = 0; i < 12 && !code; i++) {
 }
 JSON.stringify({ code });`);
     step("Back leaves the app, and a read says not_visible", gone.code === "not_visible", gone.error ?? `code ${gone.code}`);
+
+    // A link the fixture alone handles: phone.open resolves it, asks for the
+    // fixture, and sends an intent pinned to it (am start -p). Back again after.
+    const link = await run(`
+const viaLink = await phone.open("nostrings-fixture://open");
+const linked = { pkg: viaLink.bundleId, screen: viaLink.screen, ok: /text field/.test(await viaLink.getAXState({ emit: false, disableDiffing: true })) };
+await viaLink.pressKey("Back");
+JSON.stringify(linked);`);
+    step("phone.open(link) opens the app that handles it (a pinned intent)", link.pkg === FIXTURE_PACKAGE && link.ok === true, link.error ?? `${link.pkg} on ${link.screen} screen, fixture read: ${link.ok}`);
 
     if (hello.screen === "hidden") {
       const after = await watch();
@@ -839,8 +877,15 @@ export async function runMacSmoke({ keep = false, foreground = true } = {}) {
     await check("checkbox through accessibility", `await fx.click((await fx.find({role: "checkbox", label: "Subscribe"})).index)`, "checkbox");
     // The effect check: a click that changes the window says nothing; a
     // click on a plain label (nothing handles it) prints the notice.
-    const effect = await run(`await fx.getAXState({emit: false}); await fx.click((await fx.find({role: "checkbox", label: "Subscribe"})).index); const toggled = fx.lastEffect; await fx.click((await fx.find({role: "text", text: "Color:"})).index); JSON.stringify({toggled, label: fx.lastEffect})`);
-    step("effect check: a checkbox click is \"changed\", a click on a label prints the no-change notice", !effect.isError && /"toggled":"changed"/.test(effect.text) && /"label":"none"/.test(effect.text) && (effect.text.match(/\(no visible change/g) ?? []).length === 1, effect.text.slice(0, 400));
+    // The label is clicked once first: a background pointer click can make the
+    // window key or move focus, a real change. The second click on it is the
+    // one checked (ns-3d8). The fixture logs window.key without touching
+    // its status line, for the same reason.
+    const label = `await fx.click((await fx.find({role: "text", text: "Color:"})).index)`;
+    const keyFrom = since();
+    const warm = await run(`${label}; const warm = {lastEffect: fx.lastEffect, changes: fx.lastEffectChanges, route: fx.lastRoute}; await new Promise((r) => setTimeout(r, 500)); JSON.stringify(warm)`);
+    const effect = await run(`await fx.getAXState({emit: false}); await fx.click((await fx.find({role: "checkbox", label: "Subscribe"})).index); const toggled = fx.lastEffect, toggledChanges = fx.lastEffectChanges; ${label}; JSON.stringify({toggled, label: fx.lastEffect, labelChanges: fx.lastEffectChanges, labelRoute: fx.lastRoute, toggledChanges})`);
+    step("effect check: a checkbox click is \"changed\", a click on a label prints the no-change notice", !effect.isError && /"toggled":"changed"/.test(effect.text) && /"label":"none"/.test(effect.text) && (effect.text.match(/\(no visible change/g) ?? []).length === 1, `${effect.text.slice(0, 800)} warm-up: ${warm.text.slice(0, 300)} window.key events: ${events(keyFrom, "window.key").length}`);
     await check("type any characters (accents, emoji, CJK)", `await fx.click((await fx.find({id: "name"})).index); await fx.pressKey("super+a BackSpace"); await fx.typeText("Zoë 🎉 東京")`, "text", (e) => e.value === "Zoë 🎉 東京");
     await check("paste long text, clipboard put back", `await fx.click((await fx.find({id: "notes"})).index); await fx.paste("${"lorem ipsum ".repeat(20).trim()} ✓")`, "notes", (e) => e.value.endsWith("✓"));
     await check("typeText {exact: true} inserts through accessibility", `await fx.click((await fx.find({id: "notes"})).index); await fx.pressKey("super+a BackSpace"); await fx.typeText("nostrings exact 0123", {exact: true}); if (!/^ax-insert/.test(fx.lastRoute)) throw new Error("route " + fx.lastRoute)`, "notes", (e) => e.value === "nostrings exact 0123");
@@ -983,8 +1028,15 @@ export async function runMacSmoke({ keep = false, foreground = true } = {}) {
       const typed = fixture.readFixtureLog().slice(from).filter((e) => /^(text|notes|canvas\.key|web|menu)$/.test(e.event));
       step("choosePath with no panel throws and types nothing", /no_file_panel/.test(r.text) && typed.length === 0, `${r.text.slice(0, 200)} ${JSON.stringify(typed.slice(0, 3))}`);
     }
-    await check("open panel: choose a file (foreground)", `await fx.menu("File > Open…"); await sleep(1200); await fx.choosePath(${JSON.stringify(file)})`, "open", (e) => e.ok && e.path.endsWith("pick-me.txt"));
+    // A failed open-panel check leaves the panel (and maybe Go to Folder) up;
+    // close both so the save check is not failed by it.
+    const closePanel = (r) => (r.isError ? run(`await fx.pressKey("Escape", {foreground: true}); await sleep(500); await fx.pressKey("Escape", {foreground: true}); await sleep(500)`) : null);
+    await closePanel(await check("open panel: choose a file (foreground)", `await fx.menu("File > Open…"); await sleep(1200); await fx.choosePath(${JSON.stringify(file)})`, "open", (e) => e.ok && e.path.endsWith("pick-me.txt")));
     await check("save panel: name and folder (foreground)", `await fx.menu("File > Save…"); await sleep(1200); await fx.choosePath(${JSON.stringify(path.join(dir, "named.txt"))})`, "save", (e) => e.ok && e.path.endsWith("named.txt"));
+    // A failed panel check above can leave its sheet open, and macOS appears to
+    // refuse full screen while one is (sheet_open). Close it, so one failure does
+    // not fail the three checks below too.
+    await run(`for (let i = 0; i < 3 && (await fx.find({role: "sheet"})); i++) { await fx.pressKey("Escape", {foreground: true}); await sleep(800); }`);
     await check("full screen", `await fx.window().fullScreen(true); await sleep(2500)`, "window.fullscreen", (e) => e.on === true);
     const away = await run(`await ui.pressKey("ctrl+Left"); await sleep(1500); let code = "read"; try { await fx.getAXState({emit: false}); } catch (e) { code = e.code; } code`);
     step("a full-screen window on another Space says so (other_space)", /other_space/.test(away.text), away.text);
@@ -1040,10 +1092,20 @@ export async function runMacSmoke({ keep = false, foreground = true } = {}) {
       const node = tree.nodes.find((n) => n.id === "canvas");
       const [cx, cy] = [node.frame[0] + node.frame[2] / 2, node.frame[1] + node.frame[3] / 2];
       const from = since();
+      const started = Date.now();
       const burst = Array.from({ length: 40 }, () =>
         raw.request("scroll", { pid: fixturePid, x: cx, y: cy, dy: 3, mode: "background", windowId: tree.window.windowId }).then(() => "ok", (e) => e.code),
       );
-      await new Promise((r) => setTimeout(r, 400));
+      // Stop once the first scroll has landed, not after a fixed delay. The
+      // first background request can spend over 400 ms before it posts
+      // anything when the helper cannot confirm the window became key (a
+      // leftover sheet, for one); a stop in that time drops its events but
+      // still answers "ok", which read as "1 ran, scroll events 0" (ns-2sk).
+      let firstMs = null;
+      while (Date.now() - started < 3000) {
+        if (events(from, "canvas.scroll").length > 0) { firstMs = Date.now() - started; break; }
+        await new Promise((r) => setTimeout(r, 20));
+      }
       await raw.request("cancel");
       const outcomes = await Promise.all(burst);
       await new Promise((r) => setTimeout(r, 500));
@@ -1054,8 +1116,24 @@ export async function runMacSmoke({ keep = false, foreground = true } = {}) {
       const after = await raw.request("ping").then(() => "ok", (e) => e.code);
       step(
         "a burst of 40 scrolls, then stop: the rest are dropped and nothing arrives after",
-        cancelled >= 20 && atStop > 0 && later === atStop && after === "ok",
-        `${outcomes.filter((o) => o === "ok").length} ran, ${cancelled} cancelled; scroll events ${atStop}, then ${later}; next request ${after}`,
+        firstMs != null && cancelled >= 20 && atStop > 0 && later === atStop && after === "ok",
+        `${firstMs == null ? "no scroll event within 3 s" : `first scroll event after ${firstMs} ms${firstMs > 400 ? " (slow: the window may not have become key)" : ""}`}; ${outcomes.filter((o) => o === "ok").length} ran, ${cancelled} cancelled; scroll events ${atStop}, then ${later}; next request ${after}`,
+      );
+      // A stop 20 ms in lands while the request is still setting up the
+      // background route (about 50 ms before its first scroll). It must
+      // answer "cancelled" when nothing reached the app, and ok only when
+      // something did: never ok with zero scroll events.
+      const from2 = since();
+      const one = raw.request("scroll", { pid: fixturePid, x: cx, y: cy, dy: 3, mode: "background", windowId: tree.window.windowId }).then(() => "ok", (e) => (/before any input/.test(e.message) ? "cancelled" : e.code === "cancelled" ? "cancelled (still queued)" : e.code));
+      await new Promise((r) => setTimeout(r, 20));
+      await raw.request("cancel");
+      const outcome = await one;
+      await new Promise((r) => setTimeout(r, 500));
+      const got = events(from2, "canvas.scroll").length;
+      step(
+        "a scroll stopped before it sent anything answers cancelled, not ok",
+        (outcome === "ok" && got > 0) || (outcome.startsWith("cancelled") && got === 0),
+        `answered ${outcome}; scroll events ${got}`,
       );
     }
     if (!keep) await check("quit the app", `await fx.quit()`, "quit");

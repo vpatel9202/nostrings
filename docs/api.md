@@ -216,7 +216,10 @@ windows).
   The input may have been dropped, or it changed something a read doesn't
   show (a sound, another app, the caret). A change prints nothing extra.
   `app.lastEffect` is `"changed"`, `"none"`, or `null` when the action was
-  not checked, and `actions.log` records a `noEffect` line. The check needs
+  not checked, and `actions.log` records a `noEffect` line. After
+  `"changed"`, `app.lastEffectChanges` lists what changed, up to 5 lines in
+  a read's diff format (`~12 checkbox "Subscribe" value=1`), and is `null`
+  otherwise. The check needs
   a baseline: a plain `getAXState()` (printed or `{emit: false}`) or the
   previous check, at most 60 s old. Any other action of this handle in
   between (`pressKey`, `scroll`, a menu) drops the baseline, so the next
@@ -229,9 +232,14 @@ windows).
   elements or fewer). `"changed"` means the window differs from the
   baseline, which input from elsewhere (the user, another handle) can cause
   too. It costs one silent tree read per checked action, two when nothing
-  changed; the latency has not been measured. `"effectCheck": false` in the
-  config turns it off. Unit-tested with fake backends; the `smoke --macos`
-  check and Android have not been run yet.
+  changed; the latency has not been measured. After a `"changed"` check the
+  next checked action reads the window once more before it runs (one more
+  read), so an update the app makes a moment after the first action (an
+  async status line) is less likely to be counted against the second; an
+  update that lands later still can be. `"effectCheck": false` in the
+  config turns it off. Unit-tested with fake backends. The `smoke --macos`
+  check failed on 2026-12-10 (the label click read as `"changed"`, ns-3d8)
+  and has not been re-run since this change; Android has not been run.
 - `app.pressKey(keys, {repeat})`. xdotool syntax: `Return`, `Tab`, `Escape`,
   `BackSpace`, `Delete`, `Up`, `Page_Down`, `F5`, `super+a`, `shift+Tab`,
   `super+c` (super is Cmd on macOS). Select all is `super+a` on macOS, where
@@ -330,7 +338,10 @@ Everything here works on the background route unless it says foreground.
 - `app.window(i)` (default: the window reads use) has `move(x, y)` and
   `resize(w, h)` in screen points, `minimize()`, `restore()` (also leaves
   full screen), `raise()`, `zoom()`, `fullScreen(on)`, and `close()`. None of
-  them bring the app forward.
+  them bring the app forward. When the full screen change fails while a
+  sheet (a dialog or file panel) is open on the window, `fullScreen()` and
+  `restore()` throw `sheet_open`: close the sheet first. (macOS appears to
+  refuse full screen with a sheet open; not yet confirmed on a Mac.)
 - `app.quit({force})`, `app.hide()`, `app.unhide()`. `quit` returns
   `{terminated: false}` when the app stays open to ask about unsaved changes;
   its sheet shows in the next read.
@@ -393,8 +404,8 @@ Everything here works on the background route unless it says foreground.
   It checks the panel before each step rather than typing blind: with no open
   or save panel showing it throws `no_file_panel` before any key; it waits up
   to 3 s for the Go to Folder field and throws `go_to_folder_missing` if it
-  never shows; `go_to_folder_failed` means the field stayed open (the folder
-  may not exist); `file_panel_open` means the panel was still up 3 s after
+  never shows; `go_to_folder_failed` means the field, found by the path
+  typed into it, stayed open (the folder may not exist); `file_panel_open` means the panel was still up 3 s after
   confirming (a replace prompt, for example). A panel is a sheet, or its own
   window for an app-modal panel, that holds a file list or a Save As field.
   Open it and wait for it before calling: `await app.expect({role: "sheet"})`
@@ -525,8 +536,10 @@ other apps. Escape stops any script, but only when the user has granted Input
 Monitoring. Do not continue GUI work until the user asks.
 On the foreground route a script brings an app forward at most once per call.
 Every action is appended to `~/.nostrings/actions.log` when it ends, with the
-route it took or the error code it failed with (typed text is logged as a
-length only).
+route it took (`background`, `accessibility`, `foreground`, ...) or the error
+code it failed with (typed text is logged as a length only). Clicks, scrolls,
+drags and hovers logged as `foreground` are the ones that moved the real
+pointer.
 
 ### Several sessions, one app
 
@@ -569,8 +582,9 @@ a dialog on the Mac (zenity on Linux). Nothing is blocked outright: apps and
 screens that can move money, read messages or codes, or change the phone's
 settings (Play Store, Messages, Phone, Settings, wallets, password managers,
 authenticators, Google sign-in, permission prompts) ask first even under
-`allow-all`. A screen from one of them inside an approved app asks again, and
-acting on a locked phone asks once per session. `nostrings allow <package>`
+`allow-all`. A screen from one of them inside an approved app asks again
+(when an action lands on it; `activate`, which covers whatever was on top,
+does not ask for that), and acting on a locked phone asks once per session. `nostrings allow <package>`
 skips the dialog. Without a dialog, the error code is `needs_approval`.
 
 ```js
@@ -665,7 +679,9 @@ await clock.getAXState();
   screen. `phone.open({action, data, type, component, categories,
   extras})` takes an intent instead, and `app.open(...)` sends one to a
   given app, to jump straight to a screen. Approval is the same as opening
-  the app.
+  the app. `app.open` only opens that app's own screens: an intent whose
+  `component` or `package` names another app throws `bad_request` (use
+  `phone.open(intent)`, which asks for the app that handles it).
 - A coordinate action on an element index (pinch, rotate, scroll, drag,
   long press, a tap with a count or on a right click) waits up to about 1.5 s
   for the element to be on the screen and hold still, so a screen that is
@@ -760,7 +776,7 @@ after a failed multi-step call, read before repeating it.
 | `not_allowed` | `no` | The app is not on the allow list. Ask the user to run nostrings allow with the app's name. |
 | `needs_approval` | `no` | No dialog could ask the user. Ask them, then they run the command in the message. |
 | `stopped` | `no` | The user or a time limit stopped the call. Don't redo it unless the user asks. |
-| `cancelled` | `no` | The call was cancelled before it ran (Escape or Stop). Don't redo it unless the user asks. |
+| `cancelled` | `no` | The call was stopped (Escape or Stop) before it ran or sent any input. Don't redo it unless the user asks. |
 | `open_on_phone` | `no` | The user has this app open on the phone. Nothing changed; ask them to close it, or use {foreground: true}. |
 | `open_in_other_session` | `no` | Another nostrings session has this app open. Wait for it to finish. |
 | `unsupported` | `no` | This device can't do this. Take another route. |
@@ -789,6 +805,7 @@ after a failed multi-step call, read before repeating it.
 | `no_file_panel` | `fix_first` | Nothing was typed. Open the file panel first. |
 | `no_devtools` | `fix_first` | No usable DevTools port. The user must start the app with --remote-debugging-port or turn on Chrome's toggle. |
 | `go_to_folder_missing` | `fix_first` | No path was typed. Read the tree to see what the panel shows. |
+| `sheet_open` | `fix_first` | Full screen did not change. Close the sheet (dialog or file panel) on the window first. |
 | `not_responding` | `check_first` | The app is busy or hung. Reads are safe to repeat after a wait; an action may still land, so read before repeating it. |
 | `action_failed` | `check_first` | Apps sometimes report a failure for an action that worked. Read before repeating it. |
 | `go_to_folder_failed` | `check_first` | The panel may be in another folder now. Read the tree before trying again. |

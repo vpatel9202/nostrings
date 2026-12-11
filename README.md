@@ -249,7 +249,7 @@ This compares documented behavior, not measured results.
 Checked against each project's README and docs on 2026-11-03;
 native-devtools-mcp, OpenComputerUse and mobile-mcp on 2026-11-19;
 Windows-MCP, Maestro, and updates to open-computer-use and mobile-mcp on
-2026-12-09. "—" means I could not confirm it from
+2026-12-09; phone-harness on 2026-12-10. "—" means I could not confirm it from
 those. More tools, and what each has that nostrings lacks:
 [docs/competitors.md](docs/competitors.md).
 
@@ -269,9 +269,10 @@ those. More tools, and what each has that nostrings lacks:
 | [mobile-mcp](https://github.com/mobile-next/mobile-mcp) | Android, iOS (no desktop) | one per call, plus a batch tool | — | accessibility tree | — | n/a | npm |
 | [Windows-MCP](https://github.com/CursorTouch/Windows-MCP) | Windows | one per call | — | screenshot; UIA tree on request | — | — | see its docs |
 | [Maestro](https://github.com/mobile-dev-inc/maestro) | Android, iOS, web | YAML flow | — | — | — | n/a | single CLI binary, MCP server built in |
+| [phone-harness](https://github.com/phone-harness/phone-harness) | iPhone (through Mac iPhone Mirroring), Android, hosted phones (no desktop) | many (one Python script) | none, a new process per script | accessibility tree on Android, OCR on iPhone | no | yes on iPhone, except scrolls | uv and Python; macOS 15 and iOS 18 for iPhone |
 
 **Pick something else if** you need Windows or Linux (agent-desktop, cua-driver,
-lcu; Windows-MCP for Windows only), iOS (mobile-mcp, Maestro, OpenComputerUse),
+lcu; Windows-MCP for Windows only), iOS (mobile-mcp, Maestro, OpenComputerUse; phone-harness for your own iPhone through iPhone Mirroring),
 mobile test flows that run in CI (Maestro), a notarized binary with no build
 step (computer-use-mcp), or want OpenAI's actual runtime and already have the
 ChatGPT app (lcu).
@@ -364,7 +365,8 @@ Everything else is public API. No OpenAI, Anthropic, or other vendor binaries.
 - `app.pressKey("ctrl+a")` uses xdotool names (`super` is Cmd). `app.typeText("text\n")`.
   `app.typeSecret("github")` types a configured password the model never sees.
 - A click, `typeText` or `setValue` that leaves the window as it was prints
-  `(no visible change: ...)`; `app.lastEffect` is `"changed"`, `"none"` or `null`.
+  `(no visible change: ...)`; `app.lastEffect` is `"changed"`, `"none"` or `null`,
+  and `app.lastEffectChanges` lists what changed.
 - Errors say whether a retry is safe: `e.retry` is `safe`, `check_first`
   (the action may have happened), `fix_first` or `no`, with a one-line `e.hint`.
 - `app.getScreenshot()` is the only way to get an image; `app.ocr()` reads

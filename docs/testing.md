@@ -221,8 +221,12 @@ the fixture's approval skipped (ask-first apps and a locked phone still ask):
 4. `typeText` fills the field; `pressKey("BackSpace")` deletes a character.
 5. A `drag` moves the slider up; a `swipe` moves it back down.
 6. `scroll` moves the list past its first row.
-7. The screenshot is in the same pixel space as clicks.
-8. `Back` leaves the app, and the next read fails with `not_visible`.
+7. `app.open` with an intent naming another app's activity (Settings) throws
+   `bad_request` and the fixture is still what reads; then the screenshot is
+   in the same pixel space as clicks.
+8. `Back` leaves the app, and the next read fails with `not_visible`. Then
+   `phone.open("nostrings-fixture://open")` (a link only the fixture handles)
+   opens the fixture through an intent pinned to it, and `Back` leaves again.
 9. The code screen: `typeText("123456")` into the first of six one-digit
    boxes fills all six. The web screen (a WebView): the heading reads, the
    link and the Greet button work, and typed text reaches the page.
@@ -236,7 +240,10 @@ the fixture's approval skipped (ask-first apps and a locked phone still ask):
     screen (it shows there for a moment, then `Back`).
 13. With the fixture open on the phone's screen, `getApp(name)` without the
     option returns to the hidden screen, and so does a new `getApp` after
-    `js_reset` (the copy nostrings opened on the phone is stopped).
+    `js_reset` (the copy nostrings opened on the phone is stopped). The new
+    session waits until the server has closed the old session's hidden
+    screens; before that wait it failed now and then with
+    `open_in_other_session` (API 35 and 36 in CI).
 14. On the hidden screen: the fixture's "Open on phone screen" button opens a
     second activity on display 0, and the next read raises
     `moved_to_phone_screen`.
@@ -505,6 +512,23 @@ captures); the workflow prints it and uploads it as an artifact. Causes:
 Results (one session, then two at once, same boot): API 34, 35 and 37 passed
 every check in 3 runs in a row; API 36 passed in 1 of 3, failing only "web
 content reads" after the renderer crash.
+
+### Emulator CI, 2026-12-10
+
+API 34 failed once (run 48451650568, PR #99) at "drag moves the slider":
+the drag came back `failed`, then every read said `not_visible` until the
+next check pressed Back. The log could not say why: the smoke kept only the
+error's code line, and the workflow printed no event log or broker log.
+It did not reproduce: API 34 then passed 13 one-session runs in a row over
+two cold boots (runs 48458405296 and 48462473892). Since then:
+- A failing smoke cell reports its message as well as its code, and the
+  first one on an emulator saves where the fixture's activities, windows
+  and displays were (`<pid>-first-failure-state.txt` in `$NOSTRINGS_SMOKE_DUMP`).
+- The workflow prints the device broker's log (server starts and stops), the
+  fixture's lines from the event log, and input-dispatch errors.
+- By hand, the workflow takes `apis` (a JSON list) and `repeat` (one-session
+  runs per emulator, stopping at the first failure), for flake hunts:
+  `gh workflow run android-emulator.yml -f apis='[34]' -f repeat=8`.
 
 ### Android support matrix
 

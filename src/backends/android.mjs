@@ -208,9 +208,34 @@ export async function doctorChecks({ client = "nostrings doctor" } = {}) {
 }
 
 const BROKER_LOG = path.join(paths.home, "android-broker.log");
+// How long close() waits for the server to close this session's hidden
+// screens; a request still running in the session's lane holds it up.
+const CLOSE_WAIT_MS = 5000;
 const NOTIFICATIONS = "android:notifications"; // the approval key for reading the shade
 const APP_FUNCTIONS = "android:appfunctions"; // the approval key for listing app functions
 const PACKAGE_NAME = /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$/;
+
+// The packages an intent spec names on its own: the package of its
+// `component` ("pkg/.Activity") and its `package`. An activate approves only
+// its app (pid), so an intent that names another package is refused: it
+// would launch that app's activity with no approval of its own (the server
+// pins an intent that names none to pid). ui.device().open(intent) resolves
+// the target app first and asks for it.
+export function intentPackages(spec) {
+  if (spec == null) return [];
+  if (typeof spec !== "object" || Array.isArray(spec)) throw codedError("An intent must be an object: {action, data, type, component, categories, extras}", "bad_request");
+  const out = [];
+  if ("component" in spec) {
+    const [pkg, cls] = typeof spec.component === "string" ? spec.component.split("/") : [];
+    if (!PACKAGE_NAME.test(pkg ?? "") || !cls) throw codedError(`Not a component ("package/.Activity"): ${spec.component}`, "bad_request");
+    out.push(pkg);
+  }
+  if ("package" in spec) {
+    if (typeof spec.package !== "string" || !PACKAGE_NAME.test(spec.package)) throw codedError(`Not a package name: ${spec.package}`, "bad_request");
+    out.push(spec.package);
+  }
+  return out;
+}
 
 // `cmd app_function list-app-functions` prints {package: [{<metadata doc>:
 // {functionId: [id], enabledByDefault: [bool], schemaName: [...], ...}}]}.
@@ -407,8 +432,15 @@ export class AndroidBackend extends EventEmitter {
   async #gate(method, params) {
     const pkg = params.pid;
     if (typeof pkg !== "string" || !pkg) throw codedError(`${method} needs an app (pid)`, "bad_request");
+    // A package name only: the server passes it to `am`, which would read a
+    // "pkg/.Activity" or "intent:..." argument as another app's activity.
+    if (!PACKAGE_NAME.test(pkg)) throw codedError(`Not a package name: ${pkg}`, "bad_request");
     const common = { client: this.client, device: this.label, approved: this.approved, ...(this.prompt ? { prompt: this.prompt } : {}) };
     const name = this.names.get(pkg);
+    if (method === "activate") {
+      const other = intentPackages(params.intent).find((p) => p !== pkg);
+      if (other) throw codedError(`app.open() on ${name ?? pkg} cannot open an intent for ${this.names.get(other) ?? other}; use ui.device().open(intent), which opens it in ${other} and asks for that app`, "bad_request");
+    }
     await authorize({ ...common, pkg, name });
     if (!ACTING.has(method)) {
       // A hidden screen runs behind the lock screen, so reading it while the
@@ -425,7 +457,9 @@ export class AndroidBackend extends EventEmitter {
       10_000,
     );
     if (info.locked) await authorizeLocked(common);
-    const inner = info.windowPackage;
+    // An activate brings the app to the front, so whatever is on top before
+    // it (Settings, say) is not acted on and needs no approval of its own.
+    const inner = method === "activate" ? null : info.windowPackage;
     if (inner && inner !== pkg && isAskFirst(inner)) {
       await authorize({ ...common, pkg: inner, name: info.windowLabel ?? this.names.get(inner), reason: `It is showing inside ${name ?? pkg}.` });
     }
@@ -521,11 +555,37 @@ export class AndroidBackend extends EventEmitter {
     return parseAppFunctionResult(text);
   }
 
-  // Leaves the phone's broker; it closes this session's hidden screens.
+  // Leaves the phone's broker, which closes this session's hidden screens.
+  // The server is asked to do that first, and the promise settles once it
+  // has (or after CLOSE_WAIT_MS): a session started right after a reset
+  // must not find this one's copy of an app still open
+  // (open_in_other_session). Dropping the connection alone frees them too,
+  // but later, racing the next session's first request.
   close() {
     const conn = this.child;
     this.child = null;
     this.closing = true;
-    if (conn) conn.destroy();
+    if (!conn) return Promise.resolve();
+    return new Promise((resolve) => {
+      const id = this.nextId++;
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        this.pending.delete(id);
+        conn.destroy();
+        resolve();
+      };
+      const timer = setTimeout(finish, CLOSE_WAIT_MS);
+      this.pending.set(id, { resolve: finish, reject: finish, timer });
+      try {
+        conn.write(`${JSON.stringify({ id, method: "_closeSession", params: {} })}\n`, (error) => {
+          if (error) finish();
+        });
+      } catch {
+        finish();
+      }
+    });
   }
 }

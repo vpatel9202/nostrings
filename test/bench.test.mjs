@@ -3,7 +3,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { median, p90, percentile, wilson } from "../bench/lib/stats.mjs";
+import { foldRoutes } from "../bench/lib/routes.mjs";
 import { foldWatch } from "../bench/lib/watch.mjs";
+import { routeOf } from "../src/broker.mjs";
 
 const near = (a, b, eps = 1e-3) => assert.ok(Math.abs(a - b) < eps, `${a} is not within ${eps} of ${b}`);
 
@@ -53,6 +55,52 @@ test("cursor movement beyond the tolerance counts", () => {
   const moved = foldWatch([s(10, 10), s(10, 10), s(40, 50), s(10, 10)]);
   assert.equal(moved.cursorMoved, true);
   assert.equal(moved.cursorMaxPx, 50);
+  // Put back by the end; no times given.
+  assert.equal(moved.cursorEndPx, 0);
+  assert.equal(moved.cursorFirstMoveMs, null);
+  const t = (x, y, ms) => ({ app: "a", x, y, t: ms });
+  const left = foldWatch([t(0, 0, 0), t(1, 0, 300), t(30, 40, 600), t(30, 40, 900)]);
+  assert.equal(left.cursorFirstMoveMs, 600);
+  assert.equal(left.cursorEndPx, 50);
+});
+
+test("action-log routes: the run's bench lines, foreground pointer input counted", () => {
+  const at = (ms) => new Date(Date.UTC(2026, 11, 10, 0, 0, 0, ms)).toISOString();
+  const from = Date.parse(at(1000));
+  const to = Date.parse(at(9000));
+  const line = (ms, fields, client = "nostrings-bench") => JSON.stringify({ app: "x", ...fields, ts: at(ms), client });
+  const lines = [
+    line(500, { action: "click" }), // before the run
+    line(1500, { action: "click", route: "background" }),
+    line(2000, { action: "performAction", route: "accessibility" }),
+    line(2500, { action: "click" }), // an older log: foreground left unnamed
+    line(3000, { action: "scroll", route: "foreground" }),
+    line(3500, { action: "keys", route: "foreground" }),
+    line(4000, { action: "setValue" }),
+    line(4500, { action: "click", error: "no_window" }),
+    line(5000, { action: "click" }, "Claude Code"), // another session on the Mac
+    "not json",
+    line(9500, { action: "click" }), // after the run
+  ];
+  assert.deepEqual(foldRoutes(lines, from, to), {
+    routes: { background: 1, accessibility: 1, foreground: 3 },
+    foregroundPointer: 3,
+  });
+  assert.equal(foldRoutes([line(500, { action: "click" })], from, to), null);
+  const oracle = JSON.stringify({ action: "click", ts: at(2000), client: "nostrings bench oracle" });
+  assert.equal(foldRoutes([oracle], from, to), null);
+  const shot = JSON.stringify({ action: "click", ts: at(2000), client: "nostrings bench (screenshot-first)" });
+  assert.equal(foldRoutes([shot], from, to).foregroundPointer, 1);
+});
+
+test("the action log names the foreground route for macOS input", () => {
+  assert.deepEqual(routeOf({ route: "background" }, "click", { mode: "background" }), { route: "background" });
+  assert.deepEqual(routeOf({ route: "background", focusRestored: true }, "click", {}), { route: "background (focus restored)" });
+  assert.deepEqual(routeOf({}, "click", { x: 1, y: 2 }), { route: "foreground" });
+  assert.deepEqual(routeOf({}, "keys", {}), { route: "foreground" });
+  assert.deepEqual(routeOf({}, "click", { mode: "background" }), {});
+  assert.deepEqual(routeOf({}, "setValue", {}), {});
+  assert.deepEqual(routeOf({ route: "touch" }), { route: "touch" });
 });
 
 // The subscription transport needs bench's own dependencies (Agent SDK, zod); a

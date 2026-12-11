@@ -21,7 +21,7 @@ export const RETRY = Object.freeze({
   not_allowed: ["no", "The app is not on the allow list. Ask the user to run nostrings allow with the app's name."],
   needs_approval: ["no", "No dialog could ask the user. Ask them, then they run the command in the message."],
   stopped: ["no", "The user or a time limit stopped the call. Don't redo it unless the user asks."],
-  cancelled: ["no", "The call was cancelled before it ran (Escape or Stop). Don't redo it unless the user asks."],
+  cancelled: ["no", "The call was stopped (Escape or Stop) before it ran or sent any input. Don't redo it unless the user asks."],
   open_on_phone: ["no", "The user has this app open on the phone. Nothing changed; ask them to close it, or use {foreground: true}."],
   open_in_other_session: ["no", "Another nostrings session has this app open. Wait for it to finish."],
   unsupported: ["no", "This device can't do this. Take another route."],
@@ -54,6 +54,7 @@ export const RETRY = Object.freeze({
   no_file_panel: ["fix_first", "Nothing was typed. Open the file panel first."],
   no_devtools: ["fix_first", "No usable DevTools port. The user must start the app with --remote-debugging-port or turn on Chrome's toggle."],
   go_to_folder_missing: ["fix_first", "No path was typed. Read the tree to see what the panel shows."],
+  sheet_open: ["fix_first", "Full screen did not change. Close the sheet (dialog or file panel) on the window first."],
 
   // The action may have happened
   not_responding: ["check_first", "The app is busy or hung. Reads are safe to repeat after a wait; an action may still land, so read before repeating it."],

@@ -17,6 +17,7 @@ import { FIXTURE_BUNDLE_ID, androidConfig, benchDir, buildFixture, closeOracle, 
 import { quantile, summarize } from "./lib/metrics.mjs";
 import { SETUPS } from "./lib/setups.mjs";
 import { TASKS } from "./lib/tasks.mjs";
+import { readRoutes } from "./lib/routes.mjs";
 import { startWatch } from "./lib/watch.mjs";
 
 const { values: opts } = parseArgs({
@@ -321,6 +322,11 @@ async function runOne(task, setupName, rep, cap, transcriptDir) {
   }
   const wallMs = Date.now() - started;
   const watched = await watch?.stop().catch(() => null);
+  // Setups that go through nostrings leave an action log saying how each
+  // input got there; a cursor move with no foreground pointer input is not
+  // nostrings' doing.
+  const viaNostrings = setupName === "nostrings" || setupName === "cu";
+  const routed = watch && viaNostrings ? readRoutes(watch.startedAt, Date.now()) : null;
   // A phone allows one automation connection, so Android tasks close the
   // model's tool server before the harness reads the screen.
   if (task.verifyAfterClose) {
@@ -356,6 +362,10 @@ async function runOne(task, setupName, rep, cap, transcriptDir) {
     focusOtherApps: watched?.otherApps ?? null,
     cursorMoved: watched?.cursorMoved ?? null,
     cursorMaxPx: watched?.cursorMaxPx ?? null,
+    cursorEndPx: watched?.cursorEndPx ?? null,
+    cursorFirstMoveMs: watched?.cursorFirstMoveMs ?? null,
+    routes: routed?.routes ?? null,
+    foregroundPointer: routed?.foregroundPointer ?? null,
     ...summary,
   };
   const name = `${record.date.replace(/[:.]/g, "-")}-${task.id}-${setupName}.json`;

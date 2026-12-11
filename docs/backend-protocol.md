@@ -193,6 +193,7 @@ Replies carry `{message, code}`. Codes the macOS helper uses:
 | `no_frame` | The element has no on-screen frame. |
 | `stale_index` | The element index is not in the table; read the tree again. |
 | `action_failed` | An accessibility action or attribute write failed. |
+| `sheet_open` | `windowAction` `fullScreen` or `restore`: the AXFullScreen write failed and the window has a sheet open (macOS appears not to change full screen until it closes; not yet confirmed on a Mac). |
 | `activate_failed` | The app would not come forward. |
 | `not_found` | No app matches the query, or it cannot be located to launch. |
 | `not_running` | No running app has that `pid`. |
@@ -204,7 +205,7 @@ Replies carry `{message, code}`. Codes the macOS helper uses:
 | `denied` | `type`/`insertText` with `secretApps`: the app (macOS) or the focused field's package (Android) is not on the list. Nothing is typed. |
 | `not_owned` | `screenshot`: the `windowId` belongs to another app than `pid`. |
 | `outside_app` | Foreground pointer input (`click`, `scroll`, `drag`, `move`, `hover`, `gesture`, `dropFiles`): a point is not on one of `pid`'s windows (the topmost window there belongs to another app, or there is none). |
-| `cancelled` | The request was queued when the connection's work was cancelled. |
+| `cancelled` | The request was queued when the connection's work was cancelled, or it was an input request (`click`, `scroll`, `drag`, `hover`, `gesture`, `keys`, `type`, `insertText`) that a cancel stopped before it sent any input. |
 | `failed` | Anything else. |
 
 Clients act on `background_unavailable` and `background_unconfirmed` by
@@ -215,7 +216,10 @@ an entry there, or it counts as `check_first`.
 
 `cancel` (no params) is answered at once, ahead of queued requests: requests
 this connection queued before it fail with `cancelled`, and the one running
-stops posting presses, moves and scrolls (releases still go out). Escape,
+stops posting presses, moves and scrolls (releases still go out). If it is
+an input request and nothing went out before the stop (it was still making
+the window key, say), it fails with `cancelled` too; once some input went
+out it answers as usual. Escape,
 Stop Running Scripts and the connection closing cancel the same way.
 
 Node shape in `axTree`: `{i, d, role, subrole?, title?, value?, desc?, help?,

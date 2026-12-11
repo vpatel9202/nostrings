@@ -301,6 +301,13 @@ value entering the agent's context. You name each secret in
   that can move money, read messages or one-time codes, or change the phone's
   settings, even under `allow-all`, and it asks again when one of them shows
   inside an app you already approved. It does not block an action you approve.
+- **Intents stay in the approved app.** `app.open(intent)` opens a screen
+  of that app only: an intent whose `component` or `package` names another
+  app is refused with `bad_request` before anything reaches the phone, and
+  the server on the phone refuses it too. `phone.open(intent)` finds the app
+  that handles the intent and asks for that app like opening it. An approved
+  app's own activity can still pass the intent on (extras it forwards, or a
+  screen that opens another app); acting on what that shows asks as usual.
 - **Notifications.** `phone.notifications()` reads the whole shade, which
   can show messages and one-time codes from any app, so it asks first even
   under `allow-all` (approval key `android:notifications`), and each read

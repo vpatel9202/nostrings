@@ -4,6 +4,88 @@ Monthly review of computer-use tools for coding agents: what each does that
 nostrings does not, and the bead filed for each gap worth closing. The
 user-facing table is in [README › How it compares](../README.md#how-it-compares).
 
+## 2026-12-10: phone-harness (focused review)
+
+**Method.** [phone-harness](https://github.com/phone-harness/phone-harness)
+(7,166 stars by GitHub search on 2026-12-10, MIT, Python, 0.3.3) cloned from GitHub on 2026-12-10 at
+`f509660` and read: README, SKILL.md, helpers, the Android and iPhone
+backends, and the OpenClaw and Hermes plugins. Nothing was run. Other
+matches for the name, not reviewed further: PhoneHarness/PhoneHarness (an
+academic runtime and benchmark for phone agents), droidrun/mobile-harness
+(agent skills for Droidrun), and small personal forks.
+
+**What it is.** A CLI that runs a Python script from stdin with phone
+helpers pre-imported (`tap_text`, `screen`, `scroll_collect`, `open_app`).
+It drives a real iPhone through the Mac's iPhone Mirroring window (Vision
+OCR to read, events posted to the window to act), an Android over adb
+(uiautomator tree, `input` commands), and hosted Android and iPhone phones
+sold as Phone Harness Cloud. It ships plugins for OpenClaw and Hermes Agent
+and a hosted MCP server (cloud phones only). Telemetry is on by default
+(PostHog, opt out with `DO_NOT_TRACK=1`), except under Hermes, where it is
+opt-in. No benchmark is published.
+
+**Where nostrings is ahead, by the same reading:**
+
+- **State.** Each phone-harness script is a fresh process; nostrings keeps
+  variables between cells and prints text diffs of reads.
+- **Android depth.** nostrings has its own accessibility server instead of
+  `uiautomator dump` (2-3 s a read on a slow phone by phone-harness's own
+  note), hidden screens so the phone's screen stays the user's, typing of
+  any characters (phone-harness: ASCII only), stale-index errors on
+  recycled rows, notifications, intents, AppFunctions, pinch and rotate.
+- **Safety.** phone-harness's core CLI has no approval step and no sandbox:
+  scripts are plain Python with full access to the computer, plus a raw
+  adb `shell()`. Approval exists only in its plugins: OpenClaw asks per
+  script, shows the whole script and refuses non-owners; Hermes shows a
+  short description and has no owner check. In both, one "always" answer
+  covers later scripts in the session, and an opt-in AST check can auto-run
+  phone-only scripts. nostrings runs cells
+  without privileges and asks per app, with sensitive Android apps always
+  asking.
+- **The Mac itself.** phone-harness drives phones only.
+
+**Where phone-harness is ahead:**
+
+- **A real iPhone.** iPhone Mirroring (macOS 15+, iOS 18+) gives it the
+  user's own iPhone with no Xcode and nothing installed on the phone. Taps
+  and typing go to the Mirroring window without taking focus; scrolls raise
+  it for the length of the gesture. It handles the window's Connect,
+  "iPhone in Use" and "Timed Out" states. nostrings has no iOS at all.
+- **Hosted phones** (a paid service; not a gap for an open-source tool).
+- **OpenClaw and Hermes Agent plugins** with a per-script approval prompt.
+- **List walking.** `scroll_collect` scrolls a list, de-dupes rows, and
+  stops when the screen stops changing, returning `{items, stop, scrolls}`.
+  nostrings has `scrollTo(query)` and a de-duping collect loop in
+  [recipes.md](recipes.md) that the script writes itself.
+- **Wireless pairing from its CLI** (`phone-harness android pair CODE`) and
+  a saved primary phone.
+- **Setup by prompt.** The README's first instruction is one prompt to paste
+  into the agent, which installs, registers the skill, and walks the user
+  through an onboarding file.
+
+### Gaps, ranked
+
+Queued in
+[internal/bead-queue/2026-12-10-phone-harness-gaps.sh](internal/bead-queue/2026-12-10-phone-harness-gaps.sh)
+(label `competitor-gap`).
+
+| # | Gap | Pri |
+|---|---|---|
+| 1 | Real iPhone through iPhone Mirroring (spike: can `app.ocr` plus background clicks and keys drive the Mirroring window today?) | P2 |
+| 2 | OpenClaw and Hermes Agent plugins | P3 |
+| 3 | Collect a scrolling list in one call (`app.collect`) | P4 |
+| 4 | `nostrings android pair <code>` and a default phone | P4 |
+| 5 | A paste-to-your-agent setup prompt in the README | P4 |
+
+Not adopted: a raw adb shell for scripts (the Android intent gate exists to
+keep scripts away from that), default-on telemetry, and hosted phones.
+Already covered, so no bead: saved helpers across sessions (saved scripts),
+waits (`expect`, `settle`, `waitForChange`), keeping the phone awake
+(automatic on hidden screens), OCR on Android screens the tree cannot read
+(`app.ocr` is shared by every handle on a Mac host; by code reading, not
+run on Android), `open_url` and `push_file` (`phone.open`, `phone.push`;
+phone-harness has these on cloud phones only), lock detection (`locked`).
+
 ## 2026-12-09
 
 **Method.** Each project's README, docs, and release notes, read on

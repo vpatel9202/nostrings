@@ -8,6 +8,85 @@
   session takes no app lease (it made nostrings wait out `app_in_use`), and
   `report.mjs` gains `--transport all` and `--latest-wins`. Broker takes a
   host-side `leaseSeconds` override (internal).
+- macOS: the action log names the `foreground` route for input that went to
+  the system (it used to leave the route out), so a log shows which clicks
+  moved the real pointer. The benchmark records those routes per run
+  (`routes`, `foregroundPointer`) next to its cursor watch, plus when the
+  cursor first moved and whether it was put back.
+- macOS: an input request (`click`, `scroll`, `drag`, `hover`, `gesture`,
+  `keys`, `type`, `insertText`) that Escape or Stop interrupts before it sent
+  any input now fails with `cancelled` instead of answering ok. A background
+  scroll stopped while the helper was still making the window key used to
+  look like it ran ("1 ran, scroll events 0"). Once some input went out the
+  request answers as before. A trackpad swipe now also stops sending on a
+  cancel. New smoke check: "a scroll stopped before it sent anything answers
+  cancelled, not ok". Type-checked in CI; not yet run on a Mac.
+
+- Security (Android): `app.open(intent)` no longer opens another app's
+  screen. The approval covered only the app it was called on, but an intent
+  naming another app's `component` or `package` launched that app's activity
+  unasked (an ask-first app included). Such an intent now throws
+  `bad_request` on the computer before anything reaches the phone, and the
+  server on the phone refuses it as a backstop; `phone.open(intent)` still
+  opens it, asking for the app that handles it. The app's own name must now
+  be a package name too (`am` read `pkg/.Activity` or an `intent:` URI there
+  as another app's activity), and an intent pinned to the app is passed with
+  `am start -p`: as `am`'s final argument the package ended option parsing,
+  so extras were likely dropped (read in AOSP `Intent.parseCommandArgs`, not
+  run). Found by code review. Unit tested; `smoke --android` checks the
+  refusal and a `phone.open(link)` through the pinned intent. The server's
+  own refusal is compiled in CI but no test reaches it past the host's.
+
+- No-effect check: after a `"changed"` check, the next checked action
+  reads the window again before it runs, so an update the app makes a
+  moment after the first action (an async status line) is less likely to
+  make the second read as "changed". New `app.lastEffectChanges`: what a
+  `"changed"` action changed, up to 5 lines in a read's diff format. The
+  `smoke --macos` label check (failed on 2026-12-10, ns-3d8) now clicks the
+  label once before the checked click, because a background pointer click
+  can make the fixture's window key, and the fixture no longer puts
+  `window.key` in its status line; the check prints what changed and the
+  click's route. Unit-tested; the Mac re-run is
+  pending, so the cause of the failure is not confirmed.
+
+- Android: `activate` on the phone's own screen no longer asks for approval
+  of the ask-first app it is about to cover (Settings, say); only actions
+  that land on such a screen ask. Before, `getApp(..., {foreground: true})`
+  over Settings failed with `needs_approval` where no dialog could ask (CI
+  API 35).
+
+- Android: after `js_reset`, the next session starts once the phone's server
+  has closed the old session's apps on its hidden screen (at most 8 s).
+  Before, the new session's first `getApp` could fail now and then with
+  `open_in_other_session` (seen in CI on API 35 and 36).
+
+- `app.choosePath` no longer throws `go_to_folder_failed` when Go to Folder
+  did close (bead ns-ltx; both panel checks in the 2026-12-10 `smoke
+  --macos` run). It told the field had closed by counting text fields in the
+  panel, but the panel lists file names as text fields, so going to a folder
+  with more files looked like the field was still there. Fields inside the
+  file list no longer count, and the field is found by the path typed into
+  it (case-insensitive; `/private/var/...` matches `/var/...`). The error
+  now lists the panel's fields, and `smoke --macos` closes a panel a failed
+  open check left up so the save check is not failed by it. Unit tested with a
+  fake panel; not yet run on a Mac.
+- `smoke --macos`: the "burst of 40 scrolls, then stop" check now stops the
+  burst once the first scroll event reaches the fixture (up to 3 s), not
+  after a fixed 400 ms, and prints how long that took. In the 2026-12-10 run
+  the first background scroll was still making the window key when the stop
+  came, so it posted nothing but answered "ok" ("1 ran, scroll events 0";
+  bead ns-2sk). A save panel sheet left open by the failed check before it
+  likely slowed that step; the smoke now closes leftover sheets earlier
+  (ns-xhe). Inferred from the run's output; not yet run on a Mac.
+- macOS: `app.window().fullScreen()` and `restore()` throw the new code
+  `sheet_open` when the change fails while a sheet (a dialog or file panel)
+  is open on the window, instead of only "Setting AXFullScreen failed
+  (AXError -25200)". When the write fails for another reason and the state
+  is still wrong 1 s later, the helper presses the window's full screen
+  button and waits up to 3 s for the change. `smoke --macos`
+  closes a sheet left open by a failed panel check before its full-screen
+  checks (bead ns-xhe). The cause is inferred from the 2026-12-10 run, where
+  the save panel check failed just before; not yet run on a Mac.
 - `app.dom` (macOS): read a Chromium or Electron app's web pages through
   DevTools when the accessibility tree is too thin: `targets()`,
   `query(selector)` (tag, text, attributes, value, visibility, rect),

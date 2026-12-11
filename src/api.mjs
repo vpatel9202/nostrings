@@ -108,14 +108,30 @@ const EFFECT_BASELINE_MS = 60_000;
 // `truncated` a tree cut at maxNodes, where the tree can't show every
 // change; `secure` a focused password field, whose value a read may not
 // show; `cut` the indices whose text was cut at maxText ("…"), where typing
-// at the end changes nothing a read shows; `indices` what the tree holds.
+// at the end changes nothing a read shows; `indices` what the tree holds;
+// `sig` and `lines` the windows and tree, for saying what changed.
 export function effectFingerprint(windows, tree, key) {
   const sig = (windows ?? []).map((w) => `${w.windowId ?? w.index}:${w.title ?? ""}`).join("|");
-  const fp = createHash("sha1").update(`${sig}\n${tree.window?.title ?? ""}\n${formatTree(tree.nodes).join("\n")}`).digest("hex");
+  const lines = formatTree(tree.nodes);
+  const fp = createHash("sha1").update(`${sig}\n${tree.window?.title ?? ""}\n${lines.join("\n")}`).digest("hex");
   const secure = tree.nodes.some((n) => n.focused && (n.role === "AXSecureTextField" || n.subrole === "AXSecureTextField"));
   const cut = new Set(tree.nodes.filter((n) => typeof n.value === "string" && n.value.endsWith("…")).map((n) => n.i));
   const focusedCut = tree.nodes.some((n) => n.focused && cut.has(n.i));
-  return { key, fp, at: Date.now(), small: tree.nodes.length <= 2, truncated: tree.truncated === true, secure, cut, focusedCut, indices: new Set(tree.nodes.map((n) => n.i)), title: tree.window?.title ?? "" };
+  return { key, fp, at: Date.now(), small: tree.nodes.length <= 2, truncated: tree.truncated === true, secure, cut, focusedCut, indices: new Set(tree.nodes.map((n) => n.i)), title: tree.window?.title ?? "", sig, lines };
+}
+
+// What differs between two fingerprints, as up to `max` lines: the read's
+// diff lines (~ changed, + added, - removed) and a note when the window or
+// the app's windows changed.
+export function effectChanges(before, after, max = 5) {
+  const out = [];
+  if (after.key !== before.key) out.push(`window: ${before.key} -> ${after.key}`);
+  else if (after.title !== before.title) out.push(`window title: "${before.title}" -> "${after.title}"`);
+  if (after.sig !== before.sig) out.push("the app's windows changed");
+  if (after.key === before.key) out.push(...diffTrees(before.lines ?? [], after.lines ?? []).map((l) => l.replace(/^([~+])\s+/, "$1")));
+  const shown = out.slice(0, max).map((l) => (l.length > 200 ? `${l.slice(0, 199)}…` : l));
+  if (out.length > max) shown.push(`(+${out.length - max} more)`);
+  return shown;
 }
 
 // A repeat OCR of the same window prints only text that is new, and how much
@@ -221,11 +237,44 @@ export function filePanel(nodes, { rootIsPanel = false } = {}) {
   return null;
 }
 
-// Sheets and editable fields inside the panel: Cmd+Shift+G adds one (the
-// Go to Folder sheet and its path field) and Return takes it away. Fields
-// in the document behind the panel do not count.
+// The panel's nodes outside its file lists. The list shows each file name as
+// a text field, so the fields in it change with the folder, not with Go to
+// Folder; the Go to field and its sheet are never inside a list.
+function outsideLists(panel) {
+  const out = [];
+  let listDepth = Infinity;
+  for (const n of panel?.inside ?? []) {
+    if (n.depth > listDepth) continue;
+    listDepth = FILE_LIST_ROLES.has(n.role) ? n.depth : Infinity;
+    out.push(n);
+  }
+  return out;
+}
+
+const isEditable = (n) => n.role === "text field" || n.role === "combo box";
+
+// Sheets and editable fields inside the panel, outside its file lists:
+// Cmd+Shift+G adds one (the Go to Folder sheet and its path field) and
+// Return takes it away. Fields in the document behind the panel do not count.
 export function goToCount(panel) {
-  return (panel?.inside ?? []).filter((n) => n.role === "sheet" || n.role === "text field" || n.role === "combo box").length;
+  return outsideLists(panel).filter((n) => n.role === "sheet" || isEditable(n)).length;
+}
+
+// The Go to Folder field in the panel, found by the path typed into it, or
+// undefined. A value that ends with the path still matches
+// ("/private/var/..." for "/var/...", a trailing "/" added by autocomplete,
+// a case fix); the Save As field and file names in the list do not.
+export function goToField(panel, path) {
+  const strip = (s) => String(s ?? "").trim().replace(/\/+$/, "").toLowerCase();
+  const want = strip(path);
+  if (!want) return undefined;
+  return outsideLists(panel).find((n) => isEditable(n) && !isNameField(n) && strip(n.value).endsWith(want));
+}
+
+// The panel's editable fields, for an error message: what the tree showed.
+function panelFields(panel) {
+  const fields = outsideLists(panel).filter(isEditable).map((n) => `${n.role}${n.label ? ` "${n.label}"` : ""}=${JSON.stringify(String(n.value ?? "").slice(0, 80))}`);
+  return fields.length ? fields.join(", ") : "none";
 }
 
 export class App {
@@ -263,6 +312,9 @@ export class App {
     // Whether the last click, typeText or setValue changed what a read shows:
     // "changed", "none", or null when it was not checked (see #checkEffect).
     this.lastEffect = null;
+    // When lastEffect is "changed": what changed, as up to 5 lines in a
+    // read's diff format; null otherwise.
+    this.lastEffectChanges = null;
   }
 
   toString() {
@@ -322,7 +374,21 @@ export class App {
     this.#ctx.checkAbort();
     this.lastRoute = null;
     this.lastEffect = null;
-    const before = this.#seen;
+    this.lastEffectChanges = null;
+    let before = this.#seen;
+    // A baseline the last check took as soon as it saw a change may be
+    // half-way: the app can still be updating (an async status line, an
+    // animation). Compared as is, that later update would make this action
+    // read as "changed" whatever it did. Read it again now, before the
+    // action. (An update that lands after this read can still race.)
+    if (check && before?.settled === false && Date.now() - before.at <= EFFECT_BASELINE_MS) {
+      try {
+        before = await this.#effectState(check.window);
+      } catch (error) {
+        if (error?.name === "Stopped" || error?.code === "stopped") throw error;
+        before = null;
+      }
+    }
     this.#seen = null;
     const result = await fn();
     await this.#ctx.settle();
@@ -363,7 +429,8 @@ export class App {
       if (after.truncated) return;
       if (after.key !== before.key || after.fp !== before.fp) {
         this.lastEffect = "changed";
-        this.#seen = after;
+        this.lastEffectChanges = effectChanges(before, after);
+        this.#seen = { ...after, settled: false };
         return;
       }
     }
@@ -1524,9 +1591,16 @@ export class App {
       await this.#deliver("type", { text: go }, fg);
       // Return picks the highlighted suggestion; let the list catch up.
       await wait(t.suggestions);
+      // Find the field by what was typed into it, so its closing can be seen
+      // whatever the folder holds. If the tree does not show the typed path,
+      // fall back to the field count.
+      const typed = Boolean(goToField(await readPanel(), go));
       await this.#deliver("keys", { chords: parseKeys("Return") }, fg);
-      if (!(await poll((p) => p && goToCount(p) <= before, t.goToClose))) {
-        const error = new Error(`app.choosePath(): the Go to Folder field is still open after Return, so the panel did not go to ${JSON.stringify(go)}. The folder may not exist. Press Escape to close the field.`);
+      const closed = (p) => p && (typed ? !goToField(p, go) : goToCount(p) <= before);
+      let last = null;
+      if (!(await poll((p) => closed((last = p)), t.goToClose))) {
+        const seen = `Fields in the panel: ${panelFields(last)}; ${typed ? "found the field by the typed path" : `typed path not seen, went by field count (${goToCount(last)}, ${before} before Go to Folder)`}.`;
+        const error = new Error(`app.choosePath(): the Go to Folder field is still open after Return, so the panel did not go to ${JSON.stringify(go)}. The folder may not exist. Press Escape to close the field. ${seen}`);
         error.code = "go_to_folder_failed";
         withRetry(error);
         throw error;

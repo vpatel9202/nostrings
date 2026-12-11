@@ -200,7 +200,7 @@ on the first `js` call and lives until `js_reset` or the connection closes.
 | Tool | Parameters | Notes |
 |---|---|---|
 | `js` | `code` (string, required), `title` (string), `timeout_ms` (integer) | Runs `code` in the persistent session. `title` names the step in the action log. `timeout_ms` defaults to `timeoutMs`; a value that is not a whole number from 1 to 2147483647 is refused with an error. Result content is text, plus inline images for screenshots; `isError` is true if the script threw or was stopped. |
-| `js_reset` | none | Restarts the session and drops every binding. |
+| `js_reset` | none | Restarts the session and drops every binding. The next `js` call starts once the old session has let go of its devices (its apps on an Android phone's hidden screen are closed), waiting at most 8 s. |
 
 On timeout the script is asked to stop at its next action and the result says
 `Stopped: the script ran longer than N ms.` If it has not stopped five seconds

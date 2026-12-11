@@ -273,7 +273,20 @@ Spend and restarts:
   departures from the app that was in front when the agent started;
   `cursorMoved` is true when the pointer got more than 2 points from where it
   started. Polling can miss a switch shorter than a poll, so both are lower
-  bounds.
+  bounds. `cursorEndPx` is the distance at the end (0 when the pointer was
+  put back) and `cursorFirstMoveMs` when the move was first seen, in ms from
+  the start. In every task but coexistence the task's app is already in
+  front when the agent starts, so foreground input steals no focus there and
+  shows up only as a cursor move.
+- `routes`, `foregroundPointer` (nostrings and cu only): how each input
+  reached the app, counted from nostrings' action log
+  (`~/.nostrings/actions.log`, lines from the benchmark's own sessions while
+  the run was watched), and how many clicks, scrolls, drags, hovers or
+  gestures took the foreground route (failed ones included, since they may
+  have moved it first), the route that moves the real pointer; background
+  input is posted to the app's process and leaves it alone. A run with
+  `cursorMoved` and `foregroundPointer: 0` most likely moved the cursor some
+  other way (the harness, the system, someone at the Mac).
 - `infra`: true for runs that say nothing about the tool
 - `reads` (nostrings only): `fullReads`, `diffReads`, `noChangeReads`,
   `reprints` (a full tree printed again for a window already printed), and

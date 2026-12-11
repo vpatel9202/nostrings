@@ -38,6 +38,8 @@ func emit(_ object: [String: Any]) {
 // Requests queued before the bump are dropped (error "cancelled"), and the
 // request running stops posting input: presses, moves and scrolls are
 // dropped, while button and key releases still go out so nothing stays held.
+// An input request stopped before it sent anything answers "cancelled", not
+// ok (see withInputRoute).
 var currentWork: (connection: Connection, generation: Int)?
 
 func workCancelled() -> Bool {
@@ -47,6 +49,16 @@ func workCancelled() -> Bool {
 
 func cancelAllWork() {
     for connection in Connection.all() { connection.cancel() }
+}
+
+// Input this request sent that could change something: presses, keys,
+// scroll ticks, gesture events and inserted text. Pointer moves and releases
+// don't count (a release after a dropped press does nothing); hover counts
+// its own moves. Reset by withInputRoute.
+var inputSent = 0
+
+func noteSent(_ e: CGEvent) {
+    if e.type != .mouseMoved && !isRelease(e) { inputSent += 1 }
 }
 
 func isRelease(_ e: CGEvent) -> Bool {
@@ -672,15 +684,19 @@ let eventSource: CGEventSource? = {
 
 // Mouse events. On the background route they go to the target process,
 // stamped with its window; otherwise to the system at the screen point.
-func post(_ event: CGEvent?) {
-    guard let e = event else { return }
-    if workCancelled() && !isRelease(e) { return }
+// Returns whether the event went out (false: none, or dropped by a stop).
+@discardableResult
+func post(_ event: CGEvent?) -> Bool {
+    guard let e = event else { return false }
+    if workCancelled() && !isRelease(e) { return false }
+    noteSent(e)
     e.setIntegerValueField(.eventSourceUserData, value: syntheticMarker)
     if let route = backgroundRoute {
         route.postMouse(e)
     } else {
         e.post(tap: .cghidEventTap)
     }
+    return true
 }
 
 // Keyboard events go to the target app's process when it is in the
@@ -694,6 +710,7 @@ var secretKeysToPid = false
 func postKey(_ event: CGEvent?) {
     guard let e = event else { return }
     if workCancelled() && !isRelease(e) { return }
+    noteSent(e)
     e.setIntegerValueField(.eventSourceUserData, value: syntheticMarker)
     if let route = backgroundRoute {
         route.postKey(e)
@@ -938,6 +955,7 @@ func insertText(_ params: [String: Any]) throws -> [String: Any] {
         guard !run.isEmpty else { return }
         let err = AXUIElementSetAttributeValue(try focused(), kAXSelectedTextAttribute as CFString, run as CFString)
         if err != .success { throw HelperError("Inserting text failed (AXError \(err.rawValue))", code: "exact_unavailable") }
+        inputSent += 1
         run = ""
         usleep(20000)
     }
@@ -1226,6 +1244,7 @@ final class BackgroundRoute {
     // Scroll wheel events reach background AppKit views only through both
     // routes (cua-driver does the same); a doubled scroll tick is harmless.
     func postScroll(_ e: CGEvent) {
+        noteSent(e)
         stamp(e)
         e.postToPid(pid)
         if let post = SkyLight.postToPid { post(pid, e) }
@@ -1296,7 +1315,20 @@ func sheetWindowId(pid: pid_t, parent: UInt32) -> UInt32? {
 
 // Runs `body` with input routed to the background app named in params, and
 // restores the user's frontmost app if the target took focus anyway.
+// Runs an input request (click, scroll, drag, hover, gesture, keys, type,
+// insertText). A stop that lands before the request sent any input (while
+// it was making the window key, say) answers "cancelled" rather than ok, so
+// the caller and the action log don't count it as done.
 func withInputRoute(_ params: [String: Any], _ kind: InputKind, _ body: () throws -> [String: Any]) throws -> [String: Any] {
+    inputSent = 0
+    let result = try routeInput(params, kind, body)
+    if workCancelled() && inputSent == 0 {
+        throw HelperError("Stopped before any input was sent: the script was stopped.", code: "cancelled")
+    }
+    return result
+}
+
+func routeInput(_ params: [String: Any], _ kind: InputKind, _ body: () throws -> [String: Any]) throws -> [String: Any] {
     guard params.string("mode") == "background" else {
         FocusGuard.shared.disarm()   // foreground input: the app is in front on purpose
         return try body()
@@ -1772,6 +1804,32 @@ func windowAction(_ params: [String: Any]) throws -> [String: Any] {
         guard let button: AXUIElement = axAttr(window, attr) else { throw HelperError("The window has no \(attr.replacingOccurrences(of: "AX", with: "").lowercased())", code: "action_failed") }
         AXUIElementPerformAction(button, kAXPressAction as CFString)
     }
+    // AppKit appears to refuse full screen while a sheet (a dialog or file
+    // panel attached to the window) is open, and AX says only -25200
+    // (kAXErrorFailure). Write first; on failure name that case. For a window
+    // that refuses the attribute otherwise, try its green button, but only if
+    // the state is still wrong after a moment (a failed write can still land).
+    func setFullScreen(_ on: Bool) throws {
+        func isOn() -> Bool? { axAttr(window, "AXFullScreen") as Bool? }
+        if isOn() == on { return }
+        let err = AXUIElementSetAttributeValue(window, "AXFullScreen" as CFString, on ? kCFBooleanTrue : kCFBooleanFalse)
+        if err == .success { return }
+        if axChildren(window).contains(where: { axRole($0) == "AXSheet" }) {
+            throw HelperError("Setting AXFullScreen failed (AXError \(err.rawValue)) while the window has a sheet open (a dialog or file panel attached to it); macOS appears not to change full screen until it closes. Close the sheet first, then try again.", code: "sheet_open")
+        }
+        for _ in 0..<10 {
+            if isOn() == on { return }
+            usleep(100_000)
+        }
+        if let button: AXUIElement = axAttr(window, "AXFullScreenButton") {
+            AXUIElementPerformAction(button, kAXPressAction as CFString)
+            for _ in 0..<30 {
+                if isOn() == on { return }
+                usleep(100_000)
+            }
+        }
+        throw HelperError("Setting AXFullScreen failed (AXError \(err.rawValue)), and the full screen button did not change it either; the window may not allow full screen.", code: "action_failed")
+    }
     switch op {
     case "move":
         var p = CGPoint(x: try params.requireDouble("x"), y: try params.requireDouble("y"))
@@ -1782,12 +1840,12 @@ func windowAction(_ params: [String: Any]) throws -> [String: Any] {
     case "minimize": try set(kAXMinimizedAttribute, kCFBooleanTrue)
     case "restore":
         if (axAttr(window, kAXMinimizedAttribute) as Bool?) == true { try set(kAXMinimizedAttribute, kCFBooleanFalse) }
-        if (axAttr(window, "AXFullScreen") as Bool?) == true { try set("AXFullScreen", kCFBooleanFalse) }
+        if (axAttr(window, "AXFullScreen") as Bool?) == true { try setFullScreen(false) }
         AXUIElementPerformAction(window, kAXRaiseAction as CFString)
     case "raise": AXUIElementPerformAction(window, kAXRaiseAction as CFString)
     case "close": try press(kAXCloseButtonAttribute)
     case "zoom": try press(kAXZoomButtonAttribute)
-    case "fullScreen": try set("AXFullScreen", (params.bool("on") ?? true) ? kCFBooleanTrue : kCFBooleanFalse)
+    case "fullScreen": try setFullScreen(params.bool("on") ?? true)
     default: throw HelperError("Unknown window operation \(op)", code: "bad_request")
     }
     usleep(250_000)
@@ -1827,8 +1885,9 @@ func hover(_ params: [String: Any]) throws -> [String: Any] {
             // the SkyLight route; post both, as scrolls do.
             event.setIntegerValueField(.eventSourceUserData, value: syntheticMarker)
             route.postScroll(event)
-        } else {
-            post(e)
+            inputSent += 1
+        } else if post(e) {
+            inputSent += 1
         }
         usleep(40_000)
     }
@@ -1882,9 +1941,15 @@ func gesture(_ params: [String: Any]) throws -> [String: Any] {
             e?.setIntegerValueField(.eventSourceUserData, value: syntheticMarker)
             return e
         }
-        func send(_ e: CGEvent?) {
+        // Stops with the rest of the request's input on a cancel; the two
+        // end events still go out once a begin did, like a release, so the
+        // app is not left inside an open gesture.
+        var began = false
+        func send(_ e: CGEvent?, ending: Bool = false) {
             guard let e = e else { return }
-            if let route = backgroundRoute { route.postScroll(e) } else { e.post(tap: .cghidEventTap) }
+            if workCancelled() && !(ending && began) { return }
+            began = true
+            if let route = backgroundRoute { route.postScroll(e) } else { noteSent(e); e.post(tap: .cghidEventTap) }
         }
         // The trackpad wraps its scrolls in gesture events (type 29, scroll).
         func gestureEvent(phase: Int64) -> CGEvent? {
@@ -1905,8 +1970,8 @@ func gesture(_ params: [String: Any]) throws -> [String: Any] {
             send(scrollEvent(per.0, per.1, phase: 2))                           // changed
             usleep(useconds_t(ms * 1000 / steps))
         }
-        send(scrollEvent(0, 0, phase: 4))                                       // ended
-        send(gestureEvent(phase: 4))
+        send(scrollEvent(0, 0, phase: 4), ending: true)                         // ended
+        send(gestureEvent(phase: 4), ending: true)
         return [:]
     }
     if kind == "smartMagnify" {
