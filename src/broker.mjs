@@ -217,9 +217,11 @@ export class Broker {
   #cdp = new Map(); // pid -> {port, conn}: one DevTools connection per app, kept for the session
 
   constructor({ runner, client = "An agent", imageMode = "inline", host, createDevice = (options) => createDeviceBackend(options), onExit, openBundle, readKeychain, leases, devtools, leaseSeconds } = {}) {
-    // A host-side override of the leaseSeconds setting, for a session that
-    // must never block others (the bench harness's own oracle).
-    this.#leaseSecondsOverride = Number.isInteger(leaseSeconds) && leaseSeconds >= 0 ? leaseSeconds : null;
+    // A host-side override of the leaseSeconds setting. 0 is for a session
+    // that must never block others (the bench harness's own oracle); it also
+    // stops this session checking other sessions' leases.
+    if (leaseSeconds !== undefined && !(Number.isInteger(leaseSeconds) && leaseSeconds >= 0 && leaseSeconds <= 86_400)) throw new TypeError("leaseSeconds must be a whole number from 0 to 86400");
+    this.#leaseSecondsOverride = leaseSeconds ?? null;
     this.#devtools = { find: findEndpoint, owns: portOwnedBy, browserPath, connect: (port, wsPath, options) => CdpConnection.connect(port, wsPath, options), run: runDomOp, ...devtools };
     this.#leases = leases ?? new Leases({ client });
     this.#readKeychain = readKeychain ?? readKeychainItem;

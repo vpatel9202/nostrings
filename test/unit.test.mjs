@@ -2681,6 +2681,7 @@ test("broker: a leaseSeconds 0 override takes no lease, so another session can a
     assert.ok((await agent.call("host", "type", { pid: 501, text: "x" })).result, "the agent is not refused");
     await oracle.finish();
     await agent.finish();
+    await assert.rejects(brokerHarness({ handlers, leaseSeconds: -1 }), /leaseSeconds must be a whole number/);
   });
 });
 

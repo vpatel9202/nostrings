@@ -10,11 +10,11 @@ loop for every setup; only the tool changes. The author designed the tasks.
   prices. That transport adds about 1,100 prompt tokens to every request (see
   bench/README.md), so it overstates the subscription rows a little next to `cu`.
 - **Reruns.** The harness's own oracle session held nostrings's new same-app
-  lease (60 s) on the app it had just reset, so nostrings and `cu` waited out
-  `app_in_use` on calculator and remote-desktop (ns-2hs). After the fix, every
-  affected cell (nostrings: calculator, remote-desktop, form-repeat; `cu`:
-  calculator) was rerun on the fixed commit with the same N, and the report uses
-  the reruns (`--latest-wins`). No other setup used that lease.
+  lease (60 s) on Calculator after resetting it, so nostrings and `cu` waited
+  out `app_in_use` on `calculator` (ns-2hs). After the fix, `calculator` for
+  both, and nostrings's `remote-desktop` and `form-repeat` (their transcripts
+  showed the same refusal), were rerun on the fixed commit with the same N, and
+  the report uses the reruns (`--latest-wins`). No other setup used that lease.
 - **Pointer data is void.** A mouse-jiggler app was running on the Mac, so the
   "Cursor moved" column means nothing in this run. It may also have disturbed the
   setups that click with the real pointer (`cu`, agent-desktop, Peekaboo).

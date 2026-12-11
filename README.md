@@ -173,15 +173,19 @@ separate check that doesn't use the tool under test decides each result.
 
 ![Median round trips and cost per task for each setup](bench/results/v2-final/chart.svg)
 
+Codex computer use (`cua_repl`), in the [earlier run](bench/results/v2/summary.md),
+is missing here: its service failed to start in all 36 runs.
+
 With Claude Haiku 5.5 (two runs per task at low, medium and high effort),
-nostrings passed 22, 20 and 23 of 24, the most or tied for the most at each
+nostrings passed 22, 20 and 22 of 24, the most or tied for the most at each
 effort, and the Anthropic toolset passed 8 to 12 of 24.
 [Haiku results](bench/results/v2-final/haiku/summary.md).
 
 **Where nostrings did not win.** With Sonnet it was not cheapest on
 `calculator` ($0.008 against $0.006) or `remote-desktop` ($0.093 against
 $0.052); the Anthropic toolset was. It did not have the fewest round trips on
-4 of the 12 tasks, and was not the fastest on 7: the Anthropic toolset was
+4 of the 12 tasks (on `coexistence` only against the Anthropic toolset's
+failed runs), and was not the fastest on 7: the Anthropic toolset was
 faster on six of those, and on `remote-desktop` it took 15 seconds against
 nostrings's 35. agent-desktop also passed 36 of 36.
 
@@ -192,7 +196,7 @@ nostrings's 35. agent-desktop also passed 36 of 36.
   (`bulk-entry`, `remote-desktop`, `coexistence`) were designed around things
   nostrings set out to do.
 - With three runs per task, pass counts mean little: 36/36 has a 95% interval
-  of 90 to 100%, and so do the runners-up. The cost gap is the sturdier result,
+  of 90 to 100%, and every other setup's interval overlaps it. The cost gap is the sturdier result,
   because it holds task by task: nostrings cost less than agent-desktop,
   open-computer-use and Peekaboo on all 12 tasks, and less than the Anthropic
   toolset on 10.
@@ -201,8 +205,9 @@ nostrings's 35. agent-desktop also passed 36 of 36.
   list prices; that transport adds about 1,100 prompt tokens per request, which
   counts slightly against them.
 - A harness bug made nostrings and the Anthropic toolset wait about a minute on
-  two tasks; those cells were rerun after the fix, and the table uses the
-  reruns. A mouse-jiggler app was running during the test, which may have
+  `calculator`. Those cells, and the nostrings `remote-desktop` and
+  `form-repeat` cells whose transcripts showed the same refusal, were rerun
+  after the fix, and the table uses the reruns. A mouse-jiggler app was running during the test, which may have
   disturbed the setups that click with the real pointer.
 - "Anthropic toolset" is Anthropic's API computer-use toolset, executed through
   nostrings's foreground route. It failed `coexistence` all three times because
