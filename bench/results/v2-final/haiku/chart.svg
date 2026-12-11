@@ -1,0 +1,313 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 1780" width="760" height="1780" role="img" aria-labelledby="t d">
+<title id="t">nostrings benchmark: round trips and cost per task</title>
+<desc id="d">Grouped bars comparing nostrings, Anthropic toolset, run by nostrings, open-computer-use, agent-desktop, Peekaboo on 12 macOS tasks. Full numbers are in summary.md.</desc>
+<style>
+  svg { --surface: #fcfcfb; --ink: #0b0b0b; --ink-2: #52514e; --grid: #e4e3df; --s0: #2a78d6; --s1: #eb6834; --s2: #1baf7a; --s3: #eda100; --s4: #e87ba4; --s5: #008300; --tool: #6250d6; --model: #e34948; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+  @media (prefers-color-scheme: dark) { svg { --surface: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7; --grid: #34332f; --s0: #3987e5; --s1: #d95926; --s2: #199e70; --s3: #c98500; --s4: #d55181; --s5: #008300; --tool: #9085e9; --model: #e66767; } }
+  .bg { fill: var(--surface); }
+  .title { fill: var(--ink); font-size: 13px; font-weight: 600; }
+  .label { fill: var(--ink); font-size: 12px; }
+  .value, .tick, .note { fill: var(--ink-2); font-size: 10.5px; }
+  .grid { stroke: var(--grid); stroke-width: 1; }
+  .axis { stroke: var(--ink-2); stroke-width: 1; }
+  .s0 { fill: var(--s0); } .s1 { fill: var(--s1); } .s2 { fill: var(--s2); } .s3 { fill: var(--s3); } .s4 { fill: var(--s4); } .s5 { fill: var(--s5); }
+  .tool { fill: var(--tool); } .model { fill: var(--model); }
+</style>
+<rect class="bg" width="760" height="1780" rx="8"/>
+<rect class="s0" x="132" y="12" width="12" height="12" rx="3"/><text class="label" x="150" y="22">nostrings</text>
+<rect class="s1" x="422" y="12" width="12" height="12" rx="3"/><text class="label" x="440" y="22">Anthropic toolset, run by nostrings</text>
+<rect class="s2" x="132" y="32" width="12" height="12" rx="3"/><text class="label" x="150" y="42">open-computer-use</text>
+<rect class="s3" x="422" y="32" width="12" height="12" rx="3"/><text class="label" x="440" y="42">agent-desktop</text>
+<rect class="s4" x="132" y="52" width="12" height="12" rx="3"/><text class="label" x="150" y="62">Peekaboo</text>
+<text class="title" x="132" y="94">Median model round trips per task</text>
+<line class="grid" x1="132" x2="132" y1="108" y2="888"/>
+<text class="tick" x="132" y="902" text-anchor="middle">0</text>
+<line class="grid" x1="264" x2="264" y1="108" y2="888"/>
+<text class="tick" x="264" y="902" text-anchor="middle">20</text>
+<line class="grid" x1="396" x2="396" y1="108" y2="888"/>
+<text class="tick" x="396" y="902" text-anchor="middle">40</text>
+<line class="grid" x1="528" x2="528" y1="108" y2="888"/>
+<text class="tick" x="528" y="902" text-anchor="middle">60</text>
+<line class="grid" x1="660" x2="660" y1="108" y2="888"/>
+<text class="tick" x="660" y="902" text-anchor="middle">80</text>
+<text class="label" x="122" y="138.5" text-anchor="end">calculator</text>
+<path class="s0" d="M132,108 h9.199999999999989 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-9.199999999999989 z"><title>calculator · nostrings: 2 (6/6 passed)</title></path>
+<text class="value" x="149.2" y="116">2</text>
+<path class="s1" d="M132,119 h22.400000000000006 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-22.400000000000006 z"><title>calculator · Anthropic toolset, run by nostrings: 4 (6/6 passed)</title></path>
+<text class="value" x="162.4" y="127">4</text>
+<path class="s2" d="M132,130 h35.599999999999994 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-35.599999999999994 z"><title>calculator · open-computer-use: 6 (6/6 passed)</title></path>
+<text class="value" x="175.6" y="138">6</text>
+<path class="s3" d="M132,141 h104.89999999999998 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-104.89999999999998 z"><title>calculator · agent-desktop: 16.5 (6/6 passed)</title></path>
+<text class="value" x="244.89999999999998" y="149">16.5</text>
+<path class="s4" d="M132,152 h101.60000000000002 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-101.60000000000002 z"><title>calculator · Peekaboo: 16 (6/6 passed)</title></path>
+<text class="value" x="241.60000000000002" y="160">16</text>
+<text class="label" x="122" y="203.5" text-anchor="end">textedit-edit</text>
+<path class="s0" d="M132,173 h29 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-29 z"><title>textedit-edit · nostrings: 5 (5/6 passed)</title></path>
+<text class="value" x="169" y="181">5 · 5/6 passed</text>
+<path class="s1" d="M132,184 h22.400000000000006 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-22.400000000000006 z"><title>textedit-edit · Anthropic toolset, run by nostrings: 4 (6/6 passed)</title></path>
+<text class="value" x="162.4" y="192">4</text>
+<path class="s2" d="M132,195 h22.400000000000006 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-22.400000000000006 z"><title>textedit-edit · open-computer-use: 4 (6/6 passed)</title></path>
+<text class="value" x="162.4" y="203">4</text>
+<path class="s3" d="M132,206 h29 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-29 z"><title>textedit-edit · agent-desktop: 5 (6/6 passed)</title></path>
+<text class="value" x="169" y="214">5</text>
+<path class="s4" d="M132,217 h35.599999999999994 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-35.599999999999994 z"><title>textedit-edit · Peekaboo: 6 (6/6 passed)</title></path>
+<text class="value" x="175.6" y="225">6</text>
+<text class="label" x="122" y="268.5" text-anchor="end">finder-rename</text>
+<path class="s0" d="M132,238 h22.400000000000006 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-22.400000000000006 z"><title>finder-rename · nostrings: 4 (6/6 passed)</title></path>
+<text class="value" x="162.4" y="246">4</text>
+<path class="s1" d="M132,249 h55.400000000000006 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-55.400000000000006 z"><title>finder-rename · Anthropic toolset, run by nostrings: 9 (4/6 passed)</title></path>
+<text class="value" x="195.4" y="257">9 · 4/6 passed</text>
+<path class="s2" d="M132,260 h81.80000000000001 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-81.80000000000001 z"><title>finder-rename · open-computer-use: 13 (3/6 passed)</title></path>
+<text class="value" x="221.8" y="268">13 · 3/6 passed</text>
+<path class="s3" d="M132,271 h38.900000000000006 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-38.900000000000006 z"><title>finder-rename · agent-desktop: 6.5 (0/6 passed)</title></path>
+<text class="value" x="178.9" y="279">6.5 · 0/6 passed</text>
+<path class="s4" d="M132,282 h22.400000000000006 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-22.400000000000006 z"><title>finder-rename · Peekaboo: 4 (0/6 passed)</title></path>
+<text class="value" x="162.4" y="290">4 · 0/6 passed</text>
+<text class="label" x="122" y="333.5" text-anchor="end">textedit-setting</text>
+<path class="s0" d="M132,303 h15.800000000000011 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-15.800000000000011 z"><title>textedit-setting · nostrings: 3 (6/6 passed)</title></path>
+<text class="value" x="155.8" y="311">3</text>
+<path class="s1" d="M132,314 h29 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-29 z"><title>textedit-setting · Anthropic toolset, run by nostrings: 5 (6/6 passed)</title></path>
+<text class="value" x="169" y="322">5</text>
+<path class="s2" d="M132,325 h91.69999999999999 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-91.69999999999999 z"><title>textedit-setting · open-computer-use: 14.5 (4/6 passed)</title></path>
+<text class="value" x="231.7" y="333">14.5 · 4/6 passed</text>
+<path class="s3" d="M132,336 h65.30000000000001 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-65.30000000000001 z"><title>textedit-setting · agent-desktop: 10.5 (6/6 passed)</title></path>
+<text class="value" x="205.3" y="344">10.5</text>
+<path class="s4" d="M132,347 h85.10000000000002 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-85.10000000000002 z"><title>textedit-setting · Peekaboo: 13.5 (6/6 passed)</title></path>
+<text class="value" x="225.10000000000002" y="355">13.5</text>
+<text class="label" x="122" y="398.5" text-anchor="end">form</text>
+<path class="s0" d="M132,368 h29 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-29 z"><title>form · nostrings: 5 (6/6 passed)</title></path>
+<text class="value" x="169" y="376">5</text>
+<path class="s1" d="M132,379 h71.89999999999998 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-71.89999999999998 z"><title>form · Anthropic toolset, run by nostrings: 11.5 (0/6 passed)</title></path>
+<text class="value" x="211.89999999999998" y="387">11.5 · 0/6 passed</text>
+<path class="s2" d="M132,390 h35.599999999999994 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-35.599999999999994 z"><title>form · open-computer-use: 6 (6/6 passed)</title></path>
+<text class="value" x="175.6" y="398">6</text>
+<path class="s3" d="M132,401 h78.5 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-78.5 z"><title>form · agent-desktop: 12.5 (6/6 passed)</title></path>
+<text class="value" x="218.5" y="409">12.5</text>
+<path class="s4" d="M132,412 h71.89999999999998 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-71.89999999999998 z"><title>form · Peekaboo: 11.5 (6/6 passed)</title></path>
+<text class="value" x="211.89999999999998" y="420">11.5</text>
+<text class="label" x="122" y="463.5" text-anchor="end">canvas</text>
+<path class="s0" d="M132,433 h35.599999999999994 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-35.599999999999994 z"><title>canvas · nostrings: 6 (6/6 passed)</title></path>
+<text class="value" x="175.6" y="441">6</text>
+<path class="s1" d="M132,444 h35.599999999999994 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-35.599999999999994 z"><title>canvas · Anthropic toolset, run by nostrings: 6 (0/6 passed)</title></path>
+<text class="value" x="175.6" y="452">6 · 0/6 passed</text>
+<path class="s2" d="M132,455 h29 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-29 z"><title>canvas · open-computer-use: 5 (0/6 passed)</title></path>
+<text class="value" x="169" y="463">5 · 0/6 passed</text>
+<path class="s3" d="M132,466 h78.5 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-78.5 z"><title>canvas · agent-desktop: 12.5 (5/6 passed)</title></path>
+<text class="value" x="218.5" y="474">12.5 · 5/6 passed</text>
+<path class="s4" d="M132,477 h45.5 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-45.5 z"><title>canvas · Peekaboo: 7.5 (6/6 passed)</title></path>
+<text class="value" x="185.5" y="485">7.5</text>
+<text class="label" x="122" y="528.5" text-anchor="end">form-repeat</text>
+<path class="s0" d="M132,498 h98.30000000000001 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-98.30000000000001 z"><title>form-repeat · nostrings: 15.5 (2/6 passed)</title></path>
+<text class="value" x="238.3" y="506">15.5 · 2/6 passed</text>
+<path class="s1" d="M132,509 h134.60000000000002 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-134.60000000000002 z"><title>form-repeat · Anthropic toolset, run by nostrings: 21 (0/6 passed)</title></path>
+<text class="value" x="274.6" y="517">21 · 0/6 passed</text>
+<path class="s2" d="M132,520 h180.79999999999995 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-180.79999999999995 z"><title>form-repeat · open-computer-use: 28 (5/6 passed)</title></path>
+<text class="value" x="320.79999999999995" y="528">28 · 5/6 passed</text>
+<path class="s3" d="M132,531 h382.0999999999999 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-382.0999999999999 z"><title>form-repeat · agent-desktop: 58.5 (6/6 passed)</title></path>
+<text class="value" x="522.0999999999999" y="539">58.5</text>
+<path class="s4" d="M132,542 h161 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-161 z"><title>form-repeat · Peekaboo: 25 (2/6 passed)</title></path>
+<text class="value" x="301" y="550">25 · 2/6 passed</text>
+<text class="label" x="122" y="593.5" text-anchor="end">bulk-entry</text>
+<path class="s0" d="M132,563 h65.30000000000001 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-65.30000000000001 z"><title>bulk-entry · nostrings: 10.5 (3/6 passed)</title></path>
+<text class="value" x="205.3" y="571">10.5 · 3/6 passed</text>
+<path class="s1" d="M132,574 h71.89999999999998 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-71.89999999999998 z"><title>bulk-entry · Anthropic toolset, run by nostrings: 11.5 (0/6 passed)</title></path>
+<text class="value" x="211.89999999999998" y="582">11.5 · 0/6 passed</text>
+<path class="s2" d="M132,585 h240.20000000000005 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-240.20000000000005 z"><title>bulk-entry · open-computer-use: 37 (6/6 passed)</title></path>
+<text class="value" x="380.20000000000005" y="593">37</text>
+<path class="s3" d="M132,596 h441.5 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-441.5 z"><title>bulk-entry · agent-desktop: 67.5 (6/6 passed)</title></path>
+<text class="value" x="581.5" y="604">67.5</text>
+<path class="s4" d="M132,607 h500.9000000000001 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-500.9000000000001 z"><title>bulk-entry · Peekaboo: 76.5 (4/6 passed)</title></path>
+<text class="value" x="640.9000000000001" y="615">76.5 · 4/6 passed</text>
+<text class="label" x="122" y="658.5" text-anchor="end">large-table</text>
+<path class="s0" d="M132,628 h48.80000000000001 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-48.80000000000001 z"><title>large-table · nostrings: 8 (6/6 passed)</title></path>
+<text class="value" x="188.8" y="636">8</text>
+<path class="s1" d="M132,639 h124.69999999999999 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-124.69999999999999 z"><title>large-table · Anthropic toolset, run by nostrings: 19.5 (5/6 passed)</title></path>
+<text class="value" x="264.7" y="647">19.5 · 5/6 passed</text>
+<path class="s2" d="M132,650 h147.79999999999995 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-147.79999999999995 z"><title>large-table · open-computer-use: 23 (6/6 passed)</title></path>
+<text class="value" x="287.79999999999995" y="658">23</text>
+<path class="s3" d="M132,661 h88.39999999999998 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-88.39999999999998 z"><title>large-table · agent-desktop: 14 (6/6 passed)</title></path>
+<text class="value" x="228.39999999999998" y="669">14</text>
+<path class="s4" d="M132,672 h108.19999999999999 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-108.19999999999999 z"><title>large-table · Peekaboo: 17 (6/6 passed)</title></path>
+<text class="value" x="248.2" y="680">17</text>
+<text class="label" x="122" y="723.5" text-anchor="end">remote-desktop</text>
+<path class="s0" d="M132,693 h55.400000000000006 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-55.400000000000006 z"><title>remote-desktop · nostrings: 9 (6/6 passed)</title></path>
+<text class="value" x="195.4" y="701">9</text>
+<path class="s1" d="M132,704 h38.900000000000006 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-38.900000000000006 z"><title>remote-desktop · Anthropic toolset, run by nostrings: 6.5 (4/6 passed)</title></path>
+<text class="value" x="178.9" y="712">6.5 · 4/6 passed</text>
+<path class="s2" d="M132,715 h114.80000000000001 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-114.80000000000001 z"><title>remote-desktop · open-computer-use: 18 (6/6 passed)</title></path>
+<text class="value" x="254.8" y="723">18</text>
+<path class="s3" d="M132,726 h167.60000000000002 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-167.60000000000002 z"><title>remote-desktop · agent-desktop: 26 (5/6 passed)</title></path>
+<text class="value" x="307.6" y="734">26 · 5/6 passed</text>
+<path class="s4" d="M132,737 h95 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-95 z"><title>remote-desktop · Peekaboo: 15 (6/6 passed)</title></path>
+<text class="value" x="235" y="745">15</text>
+<text class="label" x="122" y="788.5" text-anchor="end">signup-recovery</text>
+<path class="s0" d="M132,758 h48.80000000000001 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-48.80000000000001 z"><title>signup-recovery · nostrings: 8 (6/6 passed)</title></path>
+<text class="value" x="188.8" y="766">8</text>
+<path class="s1" d="M132,769 h65.30000000000001 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-65.30000000000001 z"><title>signup-recovery · Anthropic toolset, run by nostrings: 10.5 (0/6 passed)</title></path>
+<text class="value" x="205.3" y="777">10.5 · 0/6 passed</text>
+<path class="s2" d="M132,780 h78.5 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-78.5 z"><title>signup-recovery · open-computer-use: 12.5 (6/6 passed)</title></path>
+<text class="value" x="218.5" y="788">12.5</text>
+<path class="s3" d="M132,791 h104.89999999999998 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-104.89999999999998 z"><title>signup-recovery · agent-desktop: 16.5 (5/6 passed)</title></path>
+<text class="value" x="244.89999999999998" y="799">16.5 · 5/6 passed</text>
+<path class="s4" d="M132,802 h98.30000000000001 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-98.30000000000001 z"><title>signup-recovery · Peekaboo: 15.5 (6/6 passed)</title></path>
+<text class="value" x="238.3" y="810">15.5</text>
+<text class="label" x="122" y="853.5" text-anchor="end">coexistence</text>
+<path class="s0" d="M132,823 h22.400000000000006 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-22.400000000000006 z"><title>coexistence · nostrings: 4 (6/6 passed)</title></path>
+<text class="value" x="162.4" y="831">4</text>
+<path class="s1" d="M132,834 h32.30000000000001 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-32.30000000000001 z"><title>coexistence · Anthropic toolset, run by nostrings: 5.5 (0/6 passed)</title></path>
+<text class="value" x="172.3" y="842">5.5 · 0/6 passed</text>
+<path class="s2" d="M132,845 h22.400000000000006 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-22.400000000000006 z"><title>coexistence · open-computer-use: 4 (5/6 passed)</title></path>
+<text class="value" x="162.4" y="853">4 · 5/6 passed</text>
+<path class="s3" d="M132,856 h42.19999999999999 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-42.19999999999999 z"><title>coexistence · agent-desktop: 7 (6/6 passed)</title></path>
+<text class="value" x="182.2" y="864">7</text>
+<path class="s4" d="M132,867 h38.900000000000006 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-38.900000000000006 z"><title>coexistence · Peekaboo: 6.5 (6/6 passed)</title></path>
+<text class="value" x="178.9" y="875">6.5</text>
+<line class="axis" x1="132" x2="132" y1="108" y2="888"/>
+<text class="title" x="132" y="940">Median cost per task (USD, list price)</text>
+<line class="grid" x1="132" x2="132" y1="954" y2="1734"/>
+<text class="tick" x="132" y="1748" text-anchor="middle">$0.00</text>
+<line class="grid" x1="237.6" x2="237.6" y1="954" y2="1734"/>
+<text class="tick" x="237.6" y="1748" text-anchor="middle">$0.02</text>
+<line class="grid" x1="343.2" x2="343.2" y1="954" y2="1734"/>
+<text class="tick" x="343.2" y="1748" text-anchor="middle">$0.04</text>
+<line class="grid" x1="448.8" x2="448.8" y1="954" y2="1734"/>
+<text class="tick" x="448.8" y="1748" text-anchor="middle">$0.06</text>
+<line class="grid" x1="554.4" x2="554.4" y1="954" y2="1734"/>
+<text class="tick" x="554.4" y="1748" text-anchor="middle">$0.08</text>
+<line class="grid" x1="660" x2="660" y1="954" y2="1734"/>
+<text class="tick" x="660" y="1748" text-anchor="middle">$0.10</text>
+<text class="label" x="122" y="984.5" text-anchor="end">calculator</text>
+<path class="s0" d="M132,954 h0 a2.1119999999999948,2.1119999999999948 0 0 1 2.1119999999999948,2.1119999999999948 v4.7760000000000105 a2.1119999999999948,2.1119999999999948 0 0 1 -2.1119999999999948,2.1119999999999948 h-0 z"><title>calculator · nostrings: $0.000 (6/6 passed)</title></path>
+<text class="value" x="138.112" y="962">$0.000</text>
+<path class="s1" d="M132,965 h3.656000000000006 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-3.656000000000006 z"><title>calculator · Anthropic toolset, run by nostrings: $0.001 (6/6 passed)</title></path>
+<text class="value" x="143.656" y="973">$0.001</text>
+<path class="s2" d="M132,976 h18.175999999999988 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-18.175999999999988 z"><title>calculator · open-computer-use: $0.004 (6/6 passed)</title></path>
+<text class="value" x="158.176" y="984">$0.004</text>
+<path class="s3" d="M132,987 h17.120000000000005 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-17.120000000000005 z"><title>calculator · agent-desktop: $0.004 (6/6 passed)</title></path>
+<text class="value" x="157.12" y="995">$0.004</text>
+<path class="s4" d="M132,998 h55.39999999999998 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-55.39999999999998 z"><title>calculator · Peekaboo: $0.011 (6/6 passed)</title></path>
+<text class="value" x="195.39999999999998" y="1006">$0.011</text>
+<text class="label" x="122" y="1049.5" text-anchor="end">textedit-edit</text>
+<path class="s0" d="M132,1019 h1.8079999999999927 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-1.8079999999999927 z"><title>textedit-edit · nostrings: $0.001 (5/6 passed)</title></path>
+<text class="value" x="141.808" y="1027">$0.001 · 5/6 passed</text>
+<path class="s1" d="M132,1030 h6.560000000000002 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-6.560000000000002 z"><title>textedit-edit · Anthropic toolset, run by nostrings: $0.002 (6/6 passed)</title></path>
+<text class="value" x="146.56" y="1038">$0.002</text>
+<path class="s2" d="M132,1041 h6.032000000000011 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-6.032000000000011 z"><title>textedit-edit · open-computer-use: $0.002 (6/6 passed)</title></path>
+<text class="value" x="146.032" y="1049">$0.002</text>
+<path class="s3" d="M132,1052 h2.5999999999999943 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-2.5999999999999943 z"><title>textedit-edit · agent-desktop: $0.001 (6/6 passed)</title></path>
+<text class="value" x="142.6" y="1060">$0.001</text>
+<path class="s4" d="M132,1063 h13.687999999999988 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-13.687999999999988 z"><title>textedit-edit · Peekaboo: $0.003 (6/6 passed)</title></path>
+<text class="value" x="153.688" y="1071">$0.003</text>
+<text class="label" x="122" y="1114.5" text-anchor="end">finder-rename</text>
+<path class="s0" d="M132,1084 h1.5440000000000111 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-1.5440000000000111 z"><title>finder-rename · nostrings: $0.001 (6/6 passed)</title></path>
+<text class="value" x="141.544" y="1092">$0.001</text>
+<path class="s1" d="M132,1095 h15.800000000000011 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-15.800000000000011 z"><title>finder-rename · Anthropic toolset, run by nostrings: $0.004 (4/6 passed)</title></path>
+<text class="value" x="155.8" y="1103">$0.004 · 4/6 passed</text>
+<path class="s2" d="M132,1106 h46.16 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-46.16 z"><title>finder-rename · open-computer-use: $0.009 (3/6 passed)</title></path>
+<text class="value" x="186.16" y="1114">$0.009 · 3/6 passed</text>
+<path class="s3" d="M132,1117 h15.271999999999991 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-15.271999999999991 z"><title>finder-rename · agent-desktop: $0.004 (0/6 passed)</title></path>
+<text class="value" x="155.272" y="1125">$0.004 · 0/6 passed</text>
+<path class="s4" d="M132,1128 h16.591999999999985 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-16.591999999999985 z"><title>finder-rename · Peekaboo: $0.004 (0/6 passed)</title></path>
+<text class="value" x="156.59199999999998" y="1136">$0.004 · 0/6 passed</text>
+<text class="label" x="122" y="1179.5" text-anchor="end">textedit-setting</text>
+<path class="s0" d="M132,1149 h0.22399999999998954 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-0.22399999999998954 z"><title>textedit-setting · nostrings: $0.001 (6/6 passed)</title></path>
+<text class="value" x="140.224" y="1157">$0.001</text>
+<path class="s1" d="M132,1160 h7.6159999999999854 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-7.6159999999999854 z"><title>textedit-setting · Anthropic toolset, run by nostrings: $0.002 (6/6 passed)</title></path>
+<text class="value" x="147.61599999999999" y="1168">$0.002</text>
+<path class="s2" d="M132,1171 h27.415999999999997 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-27.415999999999997 z"><title>textedit-setting · open-computer-use: $0.006 (4/6 passed)</title></path>
+<text class="value" x="167.416" y="1179">$0.006 · 4/6 passed</text>
+<path class="s3" d="M132,1182 h12.367999999999995 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-12.367999999999995 z"><title>textedit-setting · agent-desktop: $0.003 (6/6 passed)</title></path>
+<text class="value" x="152.368" y="1190">$0.003</text>
+<path class="s4" d="M132,1193 h39.29599999999999 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-39.29599999999999 z"><title>textedit-setting · Peekaboo: $0.008 (6/6 passed)</title></path>
+<text class="value" x="179.296" y="1201">$0.008</text>
+<text class="label" x="122" y="1244.5" text-anchor="end">form</text>
+<path class="s0" d="M132,1214 h1.0159999999999911 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-1.0159999999999911 z"><title>form · nostrings: $0.001 (6/6 passed)</title></path>
+<text class="value" x="141.016" y="1222">$0.001</text>
+<path class="s1" d="M132,1225 h18.704000000000008 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-18.704000000000008 z"><title>form · Anthropic toolset, run by nostrings: $0.004 (0/6 passed)</title></path>
+<text class="value" x="158.704" y="1233">$0.004 · 0/6 passed</text>
+<path class="s2" d="M132,1236 h7.8799999999999955 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-7.8799999999999955 z"><title>form · open-computer-use: $0.002 (6/6 passed)</title></path>
+<text class="value" x="147.88" y="1244">$0.002</text>
+<path class="s3" d="M132,1247 h9.99199999999999 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-9.99199999999999 z"><title>form · agent-desktop: $0.003 (6/6 passed)</title></path>
+<text class="value" x="149.992" y="1255">$0.003</text>
+<path class="s4" d="M132,1258 h25.304000000000002 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-25.304000000000002 z"><title>form · Peekaboo: $0.006 (6/6 passed)</title></path>
+<text class="value" x="165.304" y="1266">$0.006</text>
+<text class="label" x="122" y="1309.5" text-anchor="end">canvas</text>
+<path class="s0" d="M132,1279 h3.656000000000006 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-3.656000000000006 z"><title>canvas · nostrings: $0.001 (6/6 passed)</title></path>
+<text class="value" x="143.656" y="1287">$0.001</text>
+<path class="s1" d="M132,1290 h7.352000000000004 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-7.352000000000004 z"><title>canvas · Anthropic toolset, run by nostrings: $0.002 (0/6 passed)</title></path>
+<text class="value" x="147.352" y="1298">$0.002 · 0/6 passed</text>
+<path class="s2" d="M132,1301 h4.975999999999999 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-4.975999999999999 z"><title>canvas · open-computer-use: $0.002 (0/6 passed)</title></path>
+<text class="value" x="144.976" y="1309">$0.002 · 0/6 passed</text>
+<path class="s3" d="M132,1312 h18.175999999999988 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-18.175999999999988 z"><title>canvas · agent-desktop: $0.004 (5/6 passed)</title></path>
+<text class="value" x="158.176" y="1320">$0.004 · 5/6 passed</text>
+<path class="s4" d="M132,1323 h14.744 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-14.744 z"><title>canvas · Peekaboo: $0.004 (6/6 passed)</title></path>
+<text class="value" x="154.744" y="1331">$0.004</text>
+<text class="label" x="122" y="1374.5" text-anchor="end">form-repeat</text>
+<path class="s0" d="M132,1344 h12.632000000000005 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-12.632000000000005 z"><title>form-repeat · nostrings: $0.003 (2/6 passed)</title></path>
+<text class="value" x="152.632" y="1352">$0.003 · 2/6 passed</text>
+<path class="s1" d="M132,1355 h27.415999999999997 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-27.415999999999997 z"><title>form-repeat · Anthropic toolset, run by nostrings: $0.006 (0/6 passed)</title></path>
+<text class="value" x="167.416" y="1363">$0.006 · 0/6 passed</text>
+<path class="s2" d="M132,1366 h67.01599999999999 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-67.01599999999999 z"><title>form-repeat · open-computer-use: $0.013 (5/6 passed)</title></path>
+<text class="value" x="207.016" y="1374">$0.013 · 5/6 passed</text>
+<path class="s3" d="M132,1377 h98.168 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-98.168 z"><title>form-repeat · agent-desktop: $0.019 (6/6 passed)</title></path>
+<text class="value" x="238.168" y="1385">$0.019</text>
+<path class="s4" d="M132,1388 h62.52800000000002 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-62.52800000000002 z"><title>form-repeat · Peekaboo: $0.013 (2/6 passed)</title></path>
+<text class="value" x="202.52800000000002" y="1396">$0.013 · 2/6 passed</text>
+<text class="label" x="122" y="1439.5" text-anchor="end">bulk-entry</text>
+<path class="s0" d="M132,1409 h12.367999999999995 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-12.367999999999995 z"><title>bulk-entry · nostrings: $0.003 (3/6 passed)</title></path>
+<text class="value" x="152.368" y="1417">$0.003 · 3/6 passed</text>
+<path class="s1" d="M132,1420 h18.704000000000008 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-18.704000000000008 z"><title>bulk-entry · Anthropic toolset, run by nostrings: $0.004 (0/6 passed)</title></path>
+<text class="value" x="158.704" y="1428">$0.004 · 0/6 passed</text>
+<path class="s2" d="M132,1431 h131.69600000000003 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-131.69600000000003 z"><title>bulk-entry · open-computer-use: $0.026 (6/6 passed)</title></path>
+<text class="value" x="271.696" y="1439">$0.026</text>
+<path class="s3" d="M132,1442 h145.15999999999997 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-145.15999999999997 z"><title>bulk-entry · agent-desktop: $0.028 (6/6 passed)</title></path>
+<text class="value" x="285.15999999999997" y="1450">$0.028</text>
+<path class="s4" d="M132,1453 h299.86400000000003 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-299.86400000000003 z"><title>bulk-entry · Peekaboo: $0.058 (4/6 passed)</title></path>
+<text class="value" x="439.86400000000003" y="1461">$0.058 · 4/6 passed</text>
+<text class="label" x="122" y="1504.5" text-anchor="end">large-table</text>
+<path class="s0" d="M132,1474 h8.144000000000005 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-8.144000000000005 z"><title>large-table · nostrings: $0.002 (6/6 passed)</title></path>
+<text class="value" x="148.144" y="1482">$0.002</text>
+<path class="s1" d="M132,1485 h71.24000000000001 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-71.24000000000001 z"><title>large-table · Anthropic toolset, run by nostrings: $0.014 (5/6 passed)</title></path>
+<text class="value" x="211.24" y="1493">$0.014 · 5/6 passed</text>
+<path class="s2" d="M132,1496 h84.96799999999999 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-84.96799999999999 z"><title>large-table · open-computer-use: $0.017 (6/6 passed)</title></path>
+<text class="value" x="224.968" y="1504">$0.017</text>
+<path class="s3" d="M132,1507 h490.472 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-490.472 z"><title>large-table · agent-desktop: $0.094 (6/6 passed)</title></path>
+<text class="value" x="630.472" y="1515">$0.094</text>
+<path class="s4" d="M132,1518 h367.712 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-367.712 z"><title>large-table · Peekaboo: $0.070 (6/6 passed)</title></path>
+<text class="value" x="507.712" y="1526">$0.070</text>
+<text class="label" x="122" y="1569.5" text-anchor="end">remote-desktop</text>
+<path class="s0" d="M132,1539 h25.831999999999994 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-25.831999999999994 z"><title>remote-desktop · nostrings: $0.006 (6/6 passed)</title></path>
+<text class="value" x="165.832" y="1547">$0.006</text>
+<path class="s1" d="M132,1550 h11.048000000000002 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-11.048000000000002 z"><title>remote-desktop · Anthropic toolset, run by nostrings: $0.003 (4/6 passed)</title></path>
+<text class="value" x="151.048" y="1558">$0.003 · 4/6 passed</text>
+<path class="s2" d="M132,1561 h44.839999999999975 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-44.839999999999975 z"><title>remote-desktop · open-computer-use: $0.009 (6/6 passed)</title></path>
+<text class="value" x="184.83999999999997" y="1569">$0.009</text>
+<path class="s3" d="M132,1572 h61.47200000000001 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-61.47200000000001 z"><title>remote-desktop · agent-desktop: $0.012 (5/6 passed)</title></path>
+<text class="value" x="201.472" y="1580">$0.012 · 5/6 passed</text>
+<path class="s4" d="M132,1583 h36.127999999999986 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-36.127999999999986 z"><title>remote-desktop · Peekaboo: $0.008 (6/6 passed)</title></path>
+<text class="value" x="176.128" y="1591">$0.008</text>
+<text class="label" x="122" y="1634.5" text-anchor="end">signup-recovery</text>
+<path class="s0" d="M132,1604 h3.391999999999996 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-3.391999999999996 z"><title>signup-recovery · nostrings: $0.001 (6/6 passed)</title></path>
+<text class="value" x="143.392" y="1612">$0.001</text>
+<path class="s1" d="M132,1615 h16.591999999999985 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-16.591999999999985 z"><title>signup-recovery · Anthropic toolset, run by nostrings: $0.004 (0/6 passed)</title></path>
+<text class="value" x="156.59199999999998" y="1623">$0.004 · 0/6 passed</text>
+<path class="s2" d="M132,1626 h15.00800000000001 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-15.00800000000001 z"><title>signup-recovery · open-computer-use: $0.004 (6/6 passed)</title></path>
+<text class="value" x="155.008" y="1634">$0.004</text>
+<path class="s3" d="M132,1637 h14.744 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-14.744 z"><title>signup-recovery · agent-desktop: $0.004 (5/6 passed)</title></path>
+<text class="value" x="154.744" y="1645">$0.004 · 5/6 passed</text>
+<path class="s4" d="M132,1648 h34.80799999999999 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-34.80799999999999 z"><title>signup-recovery · Peekaboo: $0.007 (6/6 passed)</title></path>
+<text class="value" x="174.808" y="1656">$0.007</text>
+<text class="label" x="122" y="1699.5" text-anchor="end">coexistence</text>
+<path class="s0" d="M132,1669 h0.48799999999999955 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-0.48799999999999955 z"><title>coexistence · nostrings: $0.001 (6/6 passed)</title></path>
+<text class="value" x="140.488" y="1677">$0.001</text>
+<path class="s1" d="M132,1680 h8.407999999999987 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-8.407999999999987 z"><title>coexistence · Anthropic toolset, run by nostrings: $0.002 (0/6 passed)</title></path>
+<text class="value" x="148.408" y="1688">$0.002 · 0/6 passed</text>
+<path class="s2" d="M132,1691 h2.3360000000000127 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-2.3360000000000127 z"><title>coexistence · open-computer-use: $0.001 (5/6 passed)</title></path>
+<text class="value" x="142.336" y="1699">$0.001 · 5/6 passed</text>
+<path class="s3" d="M132,1702 h5.503999999999991 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-5.503999999999991 z"><title>coexistence · agent-desktop: $0.002 (6/6 passed)</title></path>
+<text class="value" x="145.504" y="1710">$0.002</text>
+<path class="s4" d="M132,1713 h13.687999999999988 a4,4 0 0 1 4,4 v1 a4,4 0 0 1 -4,4 h-13.687999999999988 z"><title>coexistence · Peekaboo: $0.003 (6/6 passed)</title></path>
+<text class="value" x="153.688" y="1721">$0.003</text>
+<line class="axis" x1="132" x2="132" y1="954" y2="1734"/>
+<text class="note" x="132" y="1770">360 runs · claude-haiku-5-5 (effort low, subscription), claude-haiku-5-5 (effort low, api), claude-haiku-5-5 (effort medium, subscription), claude-haiku-5-5 (effort medium, api), claude-haiku-5-5 (effort high, subscription), claude-haiku-5-5 (effort high, api) · medians per task, failed runs included</text>
+</svg>

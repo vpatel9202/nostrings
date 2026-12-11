@@ -18,6 +18,13 @@ Nothing in the smoke test is mocked.
   selected a line, a scroll moved the view; the frontmost app never changed.
 - The approval dialog and Escape to stop a script. (Terminal used to be
   refused outright; since 2026-11-19 it is ask first.)
+- `nostrings smoke --macos`, 2026-12-10 on macOS 27.2, twice (once with
+  `NOSTRINGS_TRACE=1`): 63 of 70 pass both times. New checks that pass: hung
+  app reported as `not_responding`, SwiftUI custom action and list row count,
+  `choosePath` with no panel, the 3 `typeSecret` checks. Failing both times:
+  the effect check (a label click reads as changed), the open and save panel
+  checks (Go to Folder stays open), full screen and the 2 checks after it
+  (AXFullScreen error -25200), and the 40-scroll burst (no scroll event).
 - `nostrings smoke --macos`, 2026-11-19: all 51 checks pass (37 earlier that day) on the fixture
   app (below). By hand the same day: Control Center read through
   `ui.menuExtra("Control Center")`, Notification Center through

@@ -94,7 +94,7 @@ await calc.getAXState();
   table, a lazy list), and some lists report no row count, so the line
   shows only `(1 column)`. A row added or removed changes the line, so it
   shows in the next diff. Android run on CI emulators (API 34 to 37);
-  macOS not yet run on a Mac: unit-tested only.
+  macOS run on a SwiftUI list in the fixture (macOS 27.2).
   Quoted text is a JSON string: a line break in a value shows as `\n`, and
   runs of spaces and tabs become one space. Indices are stable for the life of the session, so a diff means what it says.
 - `app.getScreenshot({window, format, quality, emit})` returns

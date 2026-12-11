@@ -3,7 +3,7 @@
 // results/chart.svg, and results/speed.svg. Medians are per task and setup
 // across reps.
 //
-//   node bench/report.mjs [--out results/v2] [--notes results/v2/notes.md] [results/raw/file.jsonl ...]
+//   node bench/report.mjs [--out results/v2] [--notes results/v2/notes.md] [--transport api|subscription|all] [--latest-wins] [results/raw/file.jsonl ...]
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
@@ -11,7 +11,7 @@ import { benchDir } from "./lib/env.mjs";
 import { median, p90, wilson } from "./lib/stats.mjs";
 import { TASKS } from "./lib/tasks.mjs";
 
-const { values: opts, positionals } = parseArgs({ options: { out: { type: "string" }, notes: { type: "string" }, transport: { type: "string", default: "api" } }, allowPositionals: true });
+const { values: opts, positionals } = parseArgs({ options: { out: { type: "string" }, notes: { type: "string" }, transport: { type: "string", default: "api" }, "latest-wins": { type: "boolean" } }, allowPositionals: true });
 const outDir = opts.out ? path.resolve(opts.out) : path.join(benchDir, "results");
 fs.mkdirSync(outDir, { recursive: true });
 const rawDir = path.join(benchDir, "results", "raw");
@@ -20,15 +20,29 @@ const files = positionals.length
   : fs.readdirSync(rawDir).filter((f) => f.endsWith(".jsonl")).map((f) => path.join(rawDir, f));
 // Header records and infrastructure failures (setup crashes, API errors past
 // the retries) are not runs of the task.
-const records = files
-  .flatMap((f) => fs.readFileSync(f, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)))
+// --latest-wins: a rerun file replaces earlier files' runs of the same setup,
+// task, model, effort and transport (files are taken in the order given), so
+// a cell rerun after a harness fix doesn't pool with the runs it supersedes.
+const cellKey = (r) => [r.setup, r.task, r.model, r.effort, r.transport ?? "api"].join("|");
+const perFile = files.map((f) => fs.readFileSync(f, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)));
+if (opts["latest-wins"]) {
+  const owner = new Map();
+  // Only real runs claim a cell, so a rerun file of infrastructure failures
+  // can't wipe the earlier good runs.
+  perFile.forEach((rs, i) => rs.forEach((r) => r.setup && !r.infra && owner.set(cellKey(r), i)));
+  perFile.forEach((rs, i) => rs.splice(0, rs.length, ...rs.filter((r) => !r.setup || owner.get(cellKey(r)) === i)));
+}
+const records = perFile
+  .flat()
   .filter((r) => r.setup && !r.infra)
   // Subscription runs are estimated costs on a different transport; never pooled with API runs.
-  .filter((r) => (r.transport ?? "api") === opts.transport)
+  // --transport all keeps both and labels each row with its transport, for a
+  // table where a setup that can only run on one transport (cu) sits beside the rest.
+  .filter((r) => opts.transport === "all" || (r.transport ?? "api") === opts.transport)
   // Results from before 0.5.0 name the setup by the project's old name.
   .map((r) => (r.setup === "glovebox" ? { ...r, setup: "nostrings" } : r));
 if (!records.length) throw new Error(`No ${opts.transport} results yet. Run node bench/run.mjs first.`);
-console.log(`Transport: ${opts.transport}${opts.transport === "subscription" ? " (costs estimated at API list prices)" : ""}`);
+console.log(`Transport: ${opts.transport}${opts.transport === "api" ? "" : " (subscription costs estimated at API list prices)"}`);
 
 // Only setups with results, so older result files report as they did.
 const SETUPS = [
@@ -43,7 +57,8 @@ const tasks = TASKS.map((t) => t.id).filter((id) => records.some((r) => r.task =
 
 // Runs of one task and setup, split by model and effort so two models never
 // share a median. Tables list one row per combination.
-const configOf = (r) => `${r.model ?? "?"}|${r.effort ?? "?"}`;
+const transportTag = (r) => (opts.transport === "all" ? ` (${r.transport ?? "api"})` : "");
+const configOf = (r) => `${r.model ?? "?"}|${r.effort ?? "?"}${transportTag(r)}`;
 const configs = [...new Set(records.map(configOf))].sort();
 
 function cell(task, setup, config) {
@@ -107,7 +122,7 @@ const usd2 = (v) => fmt.usd(v);
 const num1 = (v) => fmt.n(v);
 
 // ---- summary.md -------------------------------------------------------------
-const models = [...new Set(records.map((r) => `${r.model ?? "?"} (effort ${r.effort ?? "?"})`))].join(", ");
+const models = [...new Set(records.map((r) => `${r.model ?? "?"} (effort ${r.effort ?? "?"}${transportTag(r) ? `, ${r.transport ?? "api"}` : ""})`))].join(", ");
 const dates = records.map((r) => r.date.slice(0, 10)).sort();
 const lines = [
   "# Benchmark results",
@@ -115,7 +130,7 @@ const lines = [
   `${records.length} runs, ${dates[0]} to ${dates.at(-1)}, ${models}. Each figure is median / p90 across runs (p90 is the nearest-rank 90th percentile, so with few runs it is the worst one); costs at list price.`,
   "Passed shows passes/runs and the Wilson 95% interval of the pass rate; with a handful of runs the interval is wide, and that is the point.",
   "Focus steals: times the frontmost app changed away from the app in front when the run began, summed over watched runs (sampled about three times a second, so a lower bound). Cursor moved: runs where the mouse pointer moved more than 2 points. Both are measured by the harness on the host; `—` means not watched (older results, Android).",
-  "Generated by `node bench/report.mjs` from `results/raw/`.",
+  `Generated by \`node bench/report.mjs ${process.argv.slice(2).map((a) => (a.endsWith(".jsonl") ? path.basename(a) : a)).join(" ") || "(results/raw/)"}\`.`,
   "",
   ...(opts.notes ? [fs.readFileSync(path.resolve(opts.notes), "utf8").trim(), ""] : []),
   "| Task | Setup | Model | Effort | Passed (95% CI) | Round trips | Cost | Wall (s) | Images | Focus steals | Cursor moved |",

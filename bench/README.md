@@ -6,8 +6,11 @@ are raw JSON lines in `results/raw/`, one per run.
 
 This folder is not part of the published package.
 
-> Latest results: [results/v2/summary.md](results/v2/summary.md), with caveats at
-> the top, and [results/v2/transcripts.tar.gz](results/v2/transcripts.tar.gz), the
+> Latest results: [results/v2-final/summary.md](results/v2-final/summary.md)
+> (Sonnet 5.5) and [results/v2-final/haiku/summary.md](results/v2-final/haiku/summary.md)
+> (Haiku 5.5, three efforts), 2026-12-10 and 11, with caveats at the top; runs
+> left out are in `results/v2-final/excluded/`. Earlier: [results/v2/summary.md](results/v2/summary.md)
+> (2026-11-03) and [results/v2/transcripts.tar.gz](results/v2/transcripts.tar.gz), the
 > transcripts of those runs plus the 12 superseded Peekaboo runs. App and process
 > names outside the test, and the home folder name, are redacted.
 
@@ -57,6 +60,10 @@ Choices that affect the comparison:
 - **Verification never uses the tool under test.** Each task checks files,
   `defaults`, or the fixture app's output file. Calculator's display is read
   by a separate nostrings session that the model never sees.
+  That session takes no app lease, so the agent's first action in an app it
+  just reset is never refused with `app_in_use` (before this fix,
+  2026-12-10, calculator runs on nostrings and `cu` waited out a 60-second
+  lease).
 
 ## Running on a Claude subscription
 
@@ -103,7 +110,10 @@ the same prompt used 158 output tokens at `low` and 484 at `max`.
 
 Rows and file names carry `transport` (files get `-subscription` before the
 label). `--resume` refuses to mix transports, and `node report.mjs` reports API
-rows unless given `--transport subscription`.
+rows unless given `--transport subscription`. `--transport all` keeps both and labels each row with
+its transport (for `cu`, which only runs on the API, beside subscription
+rows). `--latest-wins` lets a rerun file replace earlier files' runs of the
+same setup, task, model, effort and transport, in the order the files are given.
 
 Subscription usage limits apply. A rejected rate-limit event ends the run as an
 API error.

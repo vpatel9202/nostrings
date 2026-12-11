@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- README benchmark: new numbers from the 2026-12-10/11 run (nostrings 0.7.0,
+  Sonnet 5.5 on five setups, plus a Haiku 5.5 effort sweep). Codex `cua_repl`
+  is out of this run (its service failed to start). Bench harness: the oracle
+  session takes no app lease (it made nostrings wait out `app_in_use`), and
+  `report.mjs` gains `--transport all` and `--latest-wins`. Broker takes a
+  host-side `leaseSeconds` override (internal).
 - macOS: the action log names the `foreground` route for input that went to
   the system (it used to leave the route out), so a log shows which clicks
   moved the real pointer. The benchmark records those routes per run
@@ -161,7 +167,7 @@
   one line; low-entropy secrets and listed browsers have limits described
   in SECURITY.md#secrets. The
   helper changed: run `nostrings setup`. Unit-tested and type-checked in CI;
-  the new `smoke --macos` checks have not yet run on a Mac, and the Android
+  its 3 `smoke --macos` checks pass on a Mac (macOS 27.2); the Android
   path is not yet run on a device.
 
 - Config typos are no longer ignored. A word setting outside its choices
