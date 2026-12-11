@@ -234,9 +234,15 @@ Spend and restarts:
   <sha>`, for a change that cannot affect the runs already recorded. Paid runs need a clean checkout (`--allow-dirty`
   for throwaway runs).
 - Infrastructure failures (a task or tool server that fails to start, an API
-  error past 8 retries, a verify that throws) are recorded with
-  `infra: true`, retried once, and left out of the report. Three in a row
-  for one setup, or three runs where every tool call errored, stop the file.
+  error past 8 retries, a verify that throws, or a tool error that means the
+  setup never came up) are recorded with `infra: true`, retried once, and
+  left out of the report. The known setup errors are listed in
+  `bench/lib/metrics.mjs` (`SETUP_FAILURES`); today that is codex-cu's
+  "Sky Computer Use native pipe startup failed", which a failed run names in
+  `error` (unless a later `cua` call succeeded, so the setup recovered). Three infrastructure runs in a row for one setup (a retry counts
+  as a run), or three runs where every tool call errored (`js_reset` calls
+  not counted), stop the file. Unit-tested on synthetic runs shaped
+  like the 2026-12-11 codex-cu failure; not yet seen stopping a live run.
 - Ctrl-C restores your settings; resume picks up where it stopped.
 - `node bench/usage.mjs` checks the records against Anthropic's own usage
   data. It needs an Admin API key in `bench/.env` as `ANTHROPIC_ADMIN_KEY`.
@@ -288,6 +294,7 @@ Spend and restarts:
   `cursorMoved` and `foregroundPointer: 0` most likely moved the cursor some
   other way (the harness, the system, someone at the Mac).
 - `infra`: true for runs that say nothing about the tool
+- `allCallsFailed`: the run made tool calls and every one errored (`js_reset` not counted)
 - `reads` (nostrings only): `fullReads`, `diffReads`, `noChangeReads`,
   `reprints` (a full tree printed again for a window already printed), and
   `noChangeThenRead` (a "no change" result followed by another read before

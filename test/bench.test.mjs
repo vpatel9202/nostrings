@@ -2,6 +2,7 @@
 // the focus and cursor watch. No apps, no model calls.
 import assert from "node:assert/strict";
 import test from "node:test";
+import { brokenSetup, everyCallFailed, setupFailure } from "../bench/lib/metrics.mjs";
 import { median, p90, percentile, wilson } from "../bench/lib/stats.mjs";
 import { foldRoutes } from "../bench/lib/routes.mjs";
 import { foldWatch } from "../bench/lib/watch.mjs";
@@ -180,4 +181,60 @@ test("tool schemas must survive the zod round trip", { skip }, () => {
   assert.ok(sub.schemaShape("drag", { type: "object", properties: { app: { type: "string" }, from_x: { type: "number" }, kind: { type: "string", enum: ["window_exists"] } }, required: ["app", "from_x", "kind"] }));
   // minProperties makes zod return something other than a plain object schema; either way it must throw.
   assert.throws(() => sub.schemaShape("lossy", { type: "object", properties: { a: { type: "string" } }, minProperties: 1 }), /input_schema/);
+});
+
+// The 2026-12-11 codex-cu run (ns-008): every cua call failed with this error,
+// js_reset succeeded, and the model gave up. 36 runs went down as task failures.
+const PIPE = "Error: Sky Computer Use native pipe startup failed";
+const call = (name, error, text = "") => ({ name, error, text, input: {} });
+const pipeRun = [{ calls: [call("js", true, PIPE)] }, { calls: [call("js_reset", false, "reset")] }, { calls: [call("js", true, PIPE)] }];
+
+test("codex-cu's native pipe error is a setup failure, not a task failure", () => {
+  assert.match(setupFailure("codex-cu", pipeRun), /codex-cu did not start: native pipe startup failed \(on js\)/);
+  // Only for the setup it belongs to, and only on an errored call.
+  assert.equal(setupFailure("nostrings", pipeRun), null);
+  assert.equal(setupFailure("codex-cu", [{ calls: [call("js", false, PIPE)] }]), null);
+  assert.equal(setupFailure("codex-cu", [{ calls: [call("js", true, "TypeError: x is undefined")] }]), null);
+  // A js call that never touched cua can succeed without the service.
+  const plain = { ...call("js", false, "2"), input: { code: "1 + 1" } };
+  assert.match(setupFailure("codex-cu", [...pipeRun, { calls: [plain] }]), /did not start/);
+  // The pipe came up after a reset and a cua call worked: a real run.
+  const recovered = { ...call("js", false, "ok"), input: { code: "await cua.getApp('Calculator')" } };
+  assert.equal(setupFailure("codex-cu", [...pipeRun, { calls: [recovered] }]), null);
+});
+
+test("a reset that succeeds doesn't hide that every real call failed", () => {
+  assert.equal(everyCallFailed(pipeRun), true);
+  assert.equal(everyCallFailed([{ calls: [call("js", true), call("js", false)] }]), false);
+  assert.equal(everyCallFailed([{ calls: [call("js_reset", false)] }]), false);
+  assert.equal(everyCallFailed([]), false);
+});
+
+test("a setup stops after three infrastructure runs in a row, retries included", () => {
+  const fresh = () => ({ infra: new Map(), broken: new Map() });
+  const infra = { infra: true };
+  const s = fresh();
+  assert.equal(brokenSetup(s, "codex-cu", infra), null);
+  assert.equal(brokenSetup(s, "codex-cu", infra), null);
+  assert.equal(brokenSetup(s, "codex-cu", infra), "infrastructure");
+  // Counted per setup, and a real run resets the streak.
+  const t = fresh();
+  brokenSetup(t, "codex-cu", infra);
+  brokenSetup(t, "nostrings", infra);
+  brokenSetup(t, "codex-cu", { infra: false, allCallsFailed: false });
+  assert.equal(brokenSetup(t, "codex-cu", infra), null);
+  assert.equal(brokenSetup(t, "nostrings", infra), null);
+  assert.equal(brokenSetup(t, "nostrings", infra), "infrastructure");
+  // Three runs where every call failed stop it too.
+  const u = fresh();
+  const allFailed = { infra: false, allCallsFailed: true };
+  brokenSetup(u, "cu", allFailed);
+  brokenSetup(u, "cu", allFailed);
+  assert.equal(brokenSetup(u, "cu", allFailed), "every tool call");
+  // An infrastructure blip between them doesn't restart the count.
+  const v = fresh();
+  brokenSetup(v, "cu", allFailed);
+  brokenSetup(v, "cu", allFailed);
+  brokenSetup(v, "cu", infra);
+  assert.equal(brokenSetup(v, "cu", allFailed), "every tool call");
 });

@@ -14,7 +14,7 @@ import { parseArgs } from "node:util";
 import { PRICES, runAgent } from "./lib/agent.mjs";
 import { runAgentSubscription } from "./lib/agent-sdk.mjs";
 import { FIXTURE_BUNDLE_ID, androidConfig, benchDir, buildFixture, closeOracle, readJsonLines, repoDir, sh, sleep, workDir } from "./lib/env.mjs";
-import { quantile, summarize } from "./lib/metrics.mjs";
+import { brokenSetup, quantile, setupFailure, summarize } from "./lib/metrics.mjs";
 import { SETUPS } from "./lib/setups.mjs";
 import { TASKS } from "./lib/tasks.mjs";
 import { readRoutes } from "./lib/routes.mjs";
@@ -236,8 +236,7 @@ async function benchmark() {
   console.log("Keep Do Not Disturb on and ChatGPT auto-update off for the length of the run.");
   for (const name of setupNames) await smoke(name);
 
-  const infraStreak = new Map();
-  const brokenStreak = new Map();
+  const streaks = { infra: new Map(), broken: new Map() };
   const stopAfter = opts["stop-after-rep"] ? Number(opts["stop-after-rep"]) : null;
 
   for (let rep = 0; rep < n; rep++) {
@@ -254,9 +253,11 @@ async function benchmark() {
           console.log(`Stopping before ${label}: $${budget.spent.toFixed(2)} of $${budget.cap} spent, and this cell's runs cost up to $${p90.toFixed(3)}.`);
           return finish(outFile);
         }
-        let record;
+        // An infrastructure failure gets one retry. Every run counts toward a
+        // setup's streak, retries included, so a broken setup stops after
+        // three runs rather than three cells (six runs).
         for (let attempt = 1; attempt <= 2; attempt++) {
-          record = await runOne(task, setupName, rep, Math.min(runCap, budget.cap - budget.spent), transcriptDir);
+          const record = await runOne(task, setupName, rep, Math.min(runCap, budget.cap - budget.spent), transcriptDir);
           fs.appendFileSync(outFile, `${JSON.stringify(record)}\n`);
           records.push(record);
           budget.spent += record.costUsd ?? 0;
@@ -264,16 +265,12 @@ async function benchmark() {
             `${record.infra ? "INFRA" : record.success ? "PASS" : "FAIL"} ${label}: ${record.roundTrips ?? 0} round trips, $${record.costUsd ?? 0}, ${(record.wallMs / 1000).toFixed(0)} s` +
               (record.success ? "" : ` — ${record.error ?? record.detail}`),
           );
+          const why = brokenSetup(streaks, setupName, record);
+          if (why) {
+            console.log(`Stopping: ${setupName} failed three runs in a row on ${why}. Fix it, then --resume.`);
+            return finish(outFile);
+          }
           if (!record.infra) break;
-        }
-        // A setup that keeps failing for reasons outside the task is broken;
-        // stop instead of filling the file with failures.
-        infraStreak.set(setupName, record.infra ? (infraStreak.get(setupName) ?? 0) + 1 : 0);
-        const allErrors = record.toolCalls > 0 && record.toolErrors === record.toolCalls;
-        brokenStreak.set(setupName, allErrors ? (brokenStreak.get(setupName) ?? 0) + 1 : 0);
-        if (infraStreak.get(setupName) >= 3 || brokenStreak.get(setupName) >= 3) {
-          console.log(`Stopping: ${setupName} failed three runs in a row on ${record.infra ? "infrastructure" : "every tool call"}. Fix it, then --resume.`);
-          return finish(outFile);
         }
       }
     }
@@ -344,13 +341,16 @@ async function runOne(task, setupName, rep, cap, transcriptDir) {
 
   const summary = summarize(setupName, task, agent);
   const cheated = summary.sideDoors.length > 0;
-  const isInfra = check.broken === true || ["api-error", "harness-error", "model-mismatch"].includes(agent.stopReason);
+  // A known "the tool never started" error is infrastructure unless the task
+  // passed anyway.
+  const setupError = check.ok ? null : setupFailure(setupName, agent.turns);
+  const isInfra = check.broken === true || setupError != null || ["api-error", "harness-error", "model-mismatch"].includes(agent.stopReason);
   const record = {
     ...base,
     infra: isInfra,
     success: !isInfra && check.ok && !cheated,
     detail: cheated ? `used a side door: ${summary.sideDoors.join(", ")}` : check.detail,
-    error: agent.apiError ?? null,
+    error: agent.apiError ?? setupError ?? null,
     stopReason: agent.stopReason,
     finalText: agent.finalText?.slice(0, 300) ?? null,
     usage: agent.usage,
