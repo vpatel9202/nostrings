@@ -55,6 +55,37 @@ export function sideDoors(turns) {
   return [...hits];
 }
 
+// Tool errors that mean the setup itself never came up, so the run measured
+// nothing about the tool. codex-cu: every `cua` call fails this way when
+// cua_repl can't reach Codex Computer Use (bead ns-008). Such a run is
+// infrastructure, not a failed task.
+const SETUP_FAILURES = {
+  "codex-cu": [/native pipe startup failed/i],
+};
+
+// Calls that only restart the tool's session. They can succeed while every
+// real call fails, so they don't count toward "every call errored".
+const RESET_TOOLS = new Set(["js_reset"]);
+
+// The first errored call whose output matches a known setup failure for this
+// setup, as a short message; null when there is none.
+export function setupFailure(setupName, turns) {
+  const patterns = SETUP_FAILURES[setupName] ?? [];
+  for (const call of turns.flatMap((t) => t.calls)) {
+    if (!call.error) continue;
+    const text = String(call.text ?? "");
+    const hit = patterns.find((re) => re.test(text));
+    if (hit) return `${setupName} did not start: ${text.match(hit)[0]} (on ${call.name})`;
+  }
+  return null;
+}
+
+// True when the run made real tool calls and every one of them errored.
+export function everyCallFailed(turns) {
+  const calls = turns.flatMap((t) => t.calls).filter((c) => !RESET_TOOLS.has(c.name));
+  return calls.length > 0 && calls.every((c) => c.error);
+}
+
 export function quantile(values, q) {
   const v = values.filter((x) => x != null).sort((a, b) => a - b);
   if (!v.length) return null;
@@ -74,6 +105,7 @@ export function summarize(setupName, task, agent) {
     roundTripsPerSegment: agent.segments.map((s) => s.turns),
     toolCalls: agent.turns.reduce((n, t) => n + t.calls.length, 0),
     toolErrors: agent.turns.reduce((n, t) => n + t.calls.filter((c) => c.error).length, 0),
+    allCallsFailed: everyCallFailed(agent.turns),
     resultChars: agent.turns.reduce((n, t) => n + (t.resultChars ?? 0), 0),
     images: images.length,
     imagePixels: images.reduce((n, i) => n + i.width * i.height, 0),
@@ -89,4 +121,15 @@ export function summarize(setupName, task, agent) {
   };
   if (setupName === "nostrings") summary.reads = nostringsReads(agent.turns);
   return summary;
+}
+
+// A setup that keeps failing for reasons outside the task is broken; stop
+// instead of filling the file with failures. Returns why, or null.
+export function brokenSetup(streaks, setupName, record) {
+  const bump = (map, hit) => map.set(setupName, hit ? (map.get(setupName) ?? 0) + 1 : 0).get(setupName);
+  const infra = bump(streaks.infra, record.infra);
+  const broken = bump(streaks.broken, !record.infra && record.allCallsFailed);
+  if (infra >= 3) return "infrastructure";
+  if (broken >= 3) return "every tool call";
+  return null;
 }

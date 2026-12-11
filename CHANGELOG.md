@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Bench harness: a run where codex-cu's service never started ("Sky Computer
+  Use native pipe startup failed") counts as infrastructure, not a failed
+  task, and three infrastructure runs in a row (retries included) stop that
+  setup. A successful `js_reset` no longer hides a run where every real call
+  failed. The 2026-12-11 codex-cu run spent 36 runs this way (ns-008).
 - README benchmark: new numbers from the 2026-12-10/11 run (nostrings 0.7.0,
   Sonnet 5.5 on five setups, plus a Haiku 5.5 effort sweep). Codex `cua_repl`
   is out of this run (its service failed to start). Bench harness: the oracle
