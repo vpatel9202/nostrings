@@ -33,10 +33,6 @@ jobs:
         api: ${{ fromJSON(inputs.apis || '[34, 35, 36, "37.0"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    # API 36: the fixture's WebView renderer crashes once per boot on this
-    # image; informational until its web check is green in several runs
-    # (docs/testing.md, Emulator CI 2026-12-09).
-    continue-on-error: ${{ matrix.api == 36 }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
